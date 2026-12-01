@@ -165,6 +165,106 @@ try {
   await panel.getByRole('button', {name:'記録', exact:true}).click();
   check(await page.evaluate(id => window.__pokememo.store.battle(id).state.mons.opp.map(c => c.hp), b.id), [100,25], '選択した対象だけにHPを反映');
   await context.close();
+  // ターン終了時の確認項目: 関係する事象がないターンは確認欄が出ず「ターン終了」1タップで終えられる。
+  // 期限切れ確認があるターンは件数が表示され、従来どおり確認に答えてから終えられる。
+  const routeSprites = context2 => context2.route('https://play.pokemonshowdown.com/**', r => r.fulfill({contentType:'image/png', body:fs.readFileSync(new URL('../docs/icon-192.png', import.meta.url))}));
+  const mkEndBattle = async (page, mutate) => {
+    const team = newTeam();
+    team.mons = [{...newBuild('garchomp'), moves:['earthquake']}];
+    const b = newBattle({team});
+    b.opp = [{...newOpp('gengar'), item:'choicespecs', moves:['shadowball']}];
+    normalizeBattle(b);
+    sendOut(b, 'me', 0, 0);
+    sendOut(b, 'opp', 0, 0);
+    mutate?.(b);
+    await page.evaluate(async b => { await window.__pokememo.store.saveBattle(b); }, b);
+    await page.goto(`${url}#/battle/${b.id}`);
+    return b;
+  };
+  const actBoth = async page => {
+    const mine = page.locator('.pl.me'), opp = page.locator('.pl.opp');
+    await mine.locator('.pl-mv', {hasText:'じしん'}).click();
+    await mine.getByLabel('残りHP', {exact:true}).fill('50');
+    await mine.getByRole('button', {name:'記録', exact:true}).click();
+    await opp.locator('.pl-mv', {hasText:'シャドーボール'}).click();
+    await opp.getByLabel('残りHP', {exact:true}).fill('100');
+    await opp.getByRole('button', {name:'記録', exact:true}).click();
+  };
+  {
+    const context = await browser.newContext({viewport:{width:390, height:844}});
+    await routeSprites(context);
+    const page = await context.newPage();
+    await page.goto(url);
+    await page.waitForSelector('.bottomnav');
+    const b = await mkEndBattle(page);
+    const state = () => page.evaluate(id => window.__pokememo.store.battle(id), b.id);
+    await actBoth(page);
+    check(await page.locator('.tb-hp-inputs:visible').count(), 0, '確認事項がないターンでは終了後HP入力を出さない');
+    check(await page.locator('.tb-exp:visible').count(), 0, '確認事項がないターンでは期限切れ確認を出さない');
+    check(await page.locator('.tb-check-count:visible').count(), 0, '確認事項がないターンでは件数表示も出さない');
+    check(await page.locator('.tb-end:visible').isEnabled(), true, '確認事項がないターンはターン終了がそのまま押せる');
+    await page.locator('.tb-end:visible').click();
+    const saved = await state();
+    check(saved.turns.length, 1, 'ターン終了を1タップで確定');
+    check(!!saved.turns[0].open, false, '1タップでターンが閉じた');
+    await context.close();
+  }
+  {
+    const context = await browser.newContext({viewport:{width:390, height:844}});
+    await routeSprites(context);
+    const page = await context.newPage();
+    await page.goto(url);
+    await page.waitForSelector('.bottomnav');
+    // リフレクターが5ターン目 (終わるかどうか確認が要る状態)
+    const b = await mkEndBattle(page, b => { b.state.sides.me.reflect = true; b.state.sides.me.since = {reflect:-3}; });
+    const state = () => page.evaluate(id => window.__pokememo.store.battle(id), b.id);
+    await actBoth(page);
+    check(await page.locator('.tb-exp:visible').count(), 1, '期限が近い壁があるターンでは期限切れ確認を出す');
+    check((await page.locator('.tb-check-count:visible').innerText()).includes('確認事項 1件'), true, '確認事項の件数が開かなくても分かる');
+    await page.locator('.tb-exp:visible').getByRole('button', {name:'終わった', exact:true}).click();
+    await page.locator('.tb-end:visible').click();
+    const saved = await state();
+    check(saved.state.sides.me.reflect, false, '期限切れ確認に答えると壁が終わる');
+    check(!!saved.turns[0].open, false, '確認に答えたターンも終了できる');
+    await context.close();
+  }
+  // 入力途中の下書き: 再読み込みしても復元され、記録し終えたら復元されない。
+  // 前提が変わった (ターンが違う) 下書きは復元されず破棄される。
+  {
+    const context = await browser.newContext({viewport:{width:390, height:844}});
+    await routeSprites(context);
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto(url);
+    await page.waitForSelector('.bottomnav');
+    const b = await mkEndBattle(page);
+    const mine = page.locator('.pl.me');
+    const hp = mine.getByLabel('残りHP', {exact:true});
+    const draft = () => page.evaluate(id => window.__pokememo.store.loadDraft(id), b.id);
+    await mine.locator('.pl-mv', {hasText:'じしん'}).click();
+    await hp.fill('40');
+    await page.waitForFunction(async id => !!(await window.__pokememo.store.loadDraft(id)), b.id);
+    await page.reload();
+    await page.waitForSelector('.pl.me');
+    await page.waitForSelector('.toast');
+    check((await page.locator('.toast').innerText()).includes('下書きを復元'), true, '復元したことを知らせる表示が出る');
+    check(await mine.locator('.pl-act.move').count(), 1, '再読み込みしても入力途中の行動が復元される');
+    check(await hp.inputValue(), '40', '復元された下書きにHP入力値が残っている');
+    await mine.getByRole('button', {name:'記録', exact:true}).click();
+    await page.waitForFunction(async id => !(await window.__pokememo.store.loadDraft(id)), b.id);
+    check(await draft(), null, '記録し終えたら下書きが消える');
+    await page.reload();
+    await page.waitForSelector('.pl.me');
+    check(await mine.locator('.pl-act.move').count(), 0, '記録し終えた行動は再読み込みしても復元されない');
+    await page.evaluate(async id => { await window.__pokememo.store.saveDraft(id, {v:1, turn:99, undoRevision:0, act:{side:'me', mon:0, kind:'move', move:'earthquake', tgt:{side:'opp', mon:0}, scen:'base', crit:false, stage:'hp', hp:33, resultHp:{}, defItem:'', secFx:[], inflict:''}}); }, b.id);
+    await page.reload();
+    await page.waitForSelector('.pl.me');
+    check(await mine.locator('.pl-act.move').count(), 0, 'ターンが違う古い下書きは復元されない');
+    check(await draft(), null, '前提が変わった下書きは破棄される');
+    check(errors, [], '下書きの復元まわりでブラウザ例外なし');
+    await context.close();
+  }
   console.log(`${checks} checks passed`);
 } finally {
   await browser?.close();

@@ -74,13 +74,64 @@ function autoHazards(b, usage) {
   }
 }
 
-export function PlayBoard({battle, ctx, mut, usage, toast, setSheet}) {
+// 保存しておいた下書きを、いまの盤面に対して復元してよいか。
+// 同じターンで、取り消し等で盤面の前提が変わっておらず、行動する側と対象がまだ場にいる場合だけ。
+function draftRestorable(battle, d) {
+  if (!d || d.v !== 1 || !d.act) return false;
+  if (d.turn !== turnNumber(battle)) return false;
+  if ((d.undoRevision || 0) !== (battle.undoRevision || 0)) return false;
+  const a = d.act, sd = battle.state.sides[a.side];
+  if (!sd) return false;
+  const team = a.side === 'me' ? battle.my : battle.opp;
+  if (a.kind === 'send') return Number.isInteger(a.to) && !!team[a.to] && !condOf(battle, a.side, a.to)?.fainted;
+  if (!sd.active.includes(a.mon)) return false;
+  const c = condOf(battle, a.side, a.mon);
+  if (!c || c.fainted) return false;
+  if (a.kind === 'move') {
+    if (!dex.moves[a.move]) return false;
+    if (a.tgt && !battle.state.sides[a.tgt.side]?.active.includes(a.tgt.mon)) return false;
+  }
+  if (a.kind === 'switch' && a.to != null && (!team[a.to] || condOf(battle, a.side, a.to)?.fainted)) return false;
+  return true;
+}
+
+export function PlayBoard({battle, ctx, mut, usage, toast, setSheet, store}) {
   // いま入力中の行動 (1つだけ)
   const [act, setAct] = useState(null);
   // メガシンカの確認中 ({'me0': 'garchompmega'})。数値だけメガの姿で見せ、行動を記録するときに一緒に記録する
   const [megaPrev, setMegaPrev] = useState({});
   const turn = turnNumber(battle);
   useLayoutEffect(() => { setAct(null); setMegaPrev({}); }, [turn, battle.undoRevision]);
+  // 入力途中の下書きを端末内に残す (再読み込みや画面を離れても復元できるように)。
+  // 対戦データ本体とは別に、対戦IDをキーにして store 側の別領域へ保存する。
+  const actRef = useRef(null);
+  actRef.current = act;
+  const draftLoaded = useRef(false);
+  useEffect(() => {
+    draftLoaded.current = false;
+    if (!store) { draftLoaded.current = true; return; }
+    let alive = true;
+    (async () => {
+      const d = await store.loadDraft(battle.id);
+      if (!alive) return;
+      draftLoaded.current = true;
+      if (!d) return;
+      // 読み込みが終わる前にユーザーが入力を始めていたら、そちらを優先する
+      if (draftRestorable(battle, d) && actRef.current == null) {
+        setAct(d.act);
+        if (d.megaPrev) setMegaPrev(d.megaPrev);
+        toast('入力途中の下書きを復元しました');
+      } else if (!draftRestorable(battle, d)) {
+        store.deleteDraft(battle.id); // 前提が変わった下書きは捨てる
+      }
+    })();
+    return () => { alive = false; };
+  }, [battle.id]);
+  useEffect(() => {
+    if (!store || !draftLoaded.current) return;
+    if (act) store.saveDraft(battle.id, {v: 1, turn, undoRevision: battle.undoRevision || 0, act, megaPrev, savedAt: Date.now()});
+    else store.deleteDraft(battle.id); // 記録し終えた・取り消した・ターンを飛ばした場合は下書きを消す
+  }, [act, megaPrev, battle.id]);
   const prevKeys = Object.keys(megaPrev).filter(k => megaPrev[k]);
   const vctx = useMemo(() => {
     if (!prevKeys.length) return ctx;
@@ -710,6 +761,15 @@ export function TurnBar({battle, ctx, mut, usage, toast, focusSide}) {
   const orderParts = orderValue.split(':');
   const orderAllowed = battle.format === 'single' && sharedEffects.includes(orderParts[0]);
   const keyOf = c => `${c.side}${c.mon}${c.key}`;
+  // 終了時の確認・任意入力は、関係する事象があるターンだけ出す。何もないターンは「ターン終了」1タップで終える。
+  // 出さない項目は未入力のまま end() に渡る = 従来のデフォルトどおり (期限切れは続く扱い、未選択の処理は起きなかった扱い、HPは未確認のまま)。
+  // 途中HP: 行が1件もない details は出さない (行は確定済みか「起きた?」で選んだ相手の処理だけ)
+  const stepHpRows = cands.filter(c => c.side === 'opp' && !c.manualHP && (c.checked || maybe[keyOf(c)]));
+  // 終了後HP: 逆算・推定に効くのは HP未確認がいる / 相手の終了時処理がある (前後の%から最大HPを絞る) / やどりぎ回復がある / 既に終了後HPが仕掛けてある ときだけ
+  const endHpShown = !!t && (hpMons.some(c => condOf(battle, c.side, c.mon)?.hpUnknown) || (t.acts || []).some(a => a.in?.endHp) || cands.some(c => c.side === 'opp' || c.key === 'leechheal'));
+  const orderShown = !!t && battle.format === 'single' && sharedEffects.length > 0;
+  // 確認事項の件数 (チップ・期限切れは1件ずつ、入力グループは1件として数える)。0件なら何も出さない
+  const checkCount = unsure.length + expiries.length + (orderShown ? 1 : 0) + (endHpShown ? 1 : 0) + (stepHpRows.length ? 1 : 0);
   const end = (incomplete = false) => {
     let log = [];
     const finalHp = {...Object.fromEntries((t?.acts || []).filter(a => a.in?.endHp).map(a => [`${a.in.endHp.side}${a.in.endHp.mon}`, a.in.endHp.hpAfter])), ...Object.fromEntries(Object.entries(endHp).filter(([, value]) => value != null))};
@@ -758,13 +818,14 @@ export function TurnBar({battle, ctx, mut, usage, toast, focusSide}) {
       </div>
       {sure.length > 0 && <div class="tb-auto">ターン終了時: {sure.map(c => `${SIDE_JA[c.side]}${c.label}`).join('・')}</div>}
       {(t?.acts || []).filter(a => a.in?.endHp).map(a => <p class="hint tb-staged-hp">{SIDE_JA[a.in.endHp.side]}の終了後HP {Math.round(a.in.endHp.hpAfter)}% を使用</p>)}
-      {t && <details class="tb-hp-inputs"><summary>終了後HPを入力・推定 {hpMons.some(c => condOf(battle,c.side,c.mon).hpUnknown) && <span class="tag">HP未確認 {hpMons.filter(c => condOf(battle,c.side,c.mon).hpUnknown).length}体</span>}</summary><p class="hint">回復・定数ダメージが終わった後のHP。見逃した攻撃も条件が合えば逆算します。</p>{hpMons.map(c => <ObservedHP key={`${c.side}${c.mon}`} battle={battle} target={c} when="ターン終了後HP" value={endHp[`${c.side}${c.mon}`]} onChange={value => changeEndHp(`${c.side}${c.mon}`, value)} />)}</details>}
-      {t && battle.format === 'single' && sharedEffects.length > 0 && <label class="field tb-order"><span>同じ処理の順番 → 素早さ推定</span><select class="input" aria-label="終了時の処理順" value={orderAllowed ? orderValue : ''} onChange={e => setResOrder({key: endHpKey, value: e.currentTarget.value})}><option value="">未確認</option>{sharedEffects.flatMap(key => ['me', 'opp'].map(side => <option value={`${key}:${side}`}>{cands.find(c => c.key === key).label}：{SIDE_JA[side]}が先</option>))}</select><small class="hint">異なる種類の処理の前後は比較しません。同速の可能性も残します。</small></label>}
-      {t && cands.some(c => c.side === 'opp' && !c.manualHP) && <details class="tb-step-hp"><summary>途中の相手HP → 能力Pt推定</summary><p class="hint">各処理の直後に見えた整数%だけ入力。回復とダメージが相殺されても、途中の変化から最大HPを絞れます。</p>{cands.filter(c => c.side === 'opp' && !c.manualHP && (c.checked || maybe[keyOf(c)])).map(c => <label class="field"><span>{c.label}の直後（%）</span><input type="number" class="input" min="0" max="100" step="1" inputMode="numeric" value={stepHpInput.key === endHpKey ? stepHpInput.values[keyOf(c)] ?? '' : ''} onInput={e => {const v=e.currentTarget.value; setStepHpInput(s => ({key:endHpKey, values:{...(s.key === endHpKey ? s.values : {}), [keyOf(c)]: v === '' ? '' : Math.max(0, Math.min(100, Math.round(Number(v))))}}));}} /></label>)}</details>}
+      {t && endHpShown && <details class="tb-hp-inputs"><summary>終了後HPを入力・推定 {hpMons.some(c => condOf(battle,c.side,c.mon).hpUnknown) && <span class="tag">HP未確認 {hpMons.filter(c => condOf(battle,c.side,c.mon).hpUnknown).length}体</span>}</summary><p class="hint">回復・定数ダメージが終わった後のHP。見逃した攻撃も条件が合えば逆算します。</p>{hpMons.map(c => <ObservedHP key={`${c.side}${c.mon}`} battle={battle} target={c} when="ターン終了後HP" value={endHp[`${c.side}${c.mon}`]} onChange={value => changeEndHp(`${c.side}${c.mon}`, value)} />)}</details>}
+      {orderShown && <label class="field tb-order"><span>同じ処理の順番 → 素早さ推定</span><select class="input" aria-label="終了時の処理順" value={orderAllowed ? orderValue : ''} onChange={e => setResOrder({key: endHpKey, value: e.currentTarget.value})}><option value="">未確認</option>{sharedEffects.flatMap(key => ['me', 'opp'].map(side => <option value={`${key}:${side}`}>{cands.find(c => c.key === key).label}：{SIDE_JA[side]}が先</option>))}</select><small class="hint">異なる種類の処理の前後は比較しません。同速の可能性も残します。</small></label>}
+      {t && stepHpRows.length > 0 && <details class="tb-step-hp"><summary>途中の相手HP → 能力Pt推定</summary><p class="hint">各処理の直後に見えた整数%だけ入力。回復とダメージが相殺されても、途中の変化から最大HPを絞れます。</p>{stepHpRows.map(c => <label class="field"><span>{c.label}の直後（%）</span><input type="number" class="input" min="0" max="100" step="1" inputMode="numeric" value={stepHpInput.key === endHpKey ? stepHpInput.values[keyOf(c)] ?? '' : ''} onInput={e => {const v=e.currentTarget.value; setStepHpInput(s => ({key:endHpKey, values:{...(s.key === endHpKey ? s.values : {}), [keyOf(c)]: v === '' ? '' : Math.max(0, Math.min(100, Math.round(Number(v))))}}));}} /></label>)}</details>}
       {unsure.length > 0 && <div class="chips tb-maybe"><span class="muted">起きた?</span>{unsure.map(c => <button class={cx('chip sm', maybe[keyOf(c)] && 'on')} onClick={() => setMaybe({...maybe, [keyOf(c)]: !maybe[keyOf(c)]})}>{SIDE_JA[c.side]} {c.label}</button>)}</div>}
       {expiries.map(x => (
         <div class="tb-exp"><span>{x.label} 終わった?</span><Seg small value={exp[x.key] == null ? '' : exp[x.key] ? 'y' : 'n'} options={[['', '—'], ['y', '終わった'], ['n', '続く']]} onChange={v => setExp({...exp, [x.key]: v === '' ? null : v === 'y'})} /></div>
       ))}
+      {checkCount > 0 && <p class="tb-check-count">確認事項 {checkCount}件（任意・未入力でも終了できます）</p>}
       <button class="btn primary tb-end" disabled={!t || !doneMe || !doneOpp} onClick={() => end()}>ターン終了</button>
       {(!t || !doneMe || !doneOpp) && <button class="btn tb-skip" onClick={() => setSkip(true)}>未入力のまま次へ</button>}
       {skip && <Confirm title="未入力のまま次のターンへ" message="未記録の行動や入力途中の内容は保存されません。このターンは未入力ありとして残し、行動順からの推定は行いません。" okLabel="次のターンへ" onOk={() => end(true)} onClose={() => setSkip(false)} />}

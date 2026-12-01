@@ -10,9 +10,9 @@ import {MonEditor} from './teams.jsx';
 import {PlayBoard} from './play.jsx';
 import {BoostRow} from './boostrow.jsx';
 
-export function Arena({battle, ctx, mut, usage, toast, wide, onDelete}) {
+export function Arena({battle, ctx, mut, usage, toast, wide, onDelete, store}) {
   const [sheet, setSheet] = useState(null);
-  const p = {battle, ctx, mut, usage, toast, setSheet, onDelete};
+  const p = {battle, ctx, mut, usage, toast, setSheet, onDelete, store};
   return (
     <div class={cx('arena', wide && 'wide')}>
       <div class="ar-center"><PlayBoard {...p} /></div>

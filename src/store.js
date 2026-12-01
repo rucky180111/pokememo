@@ -153,7 +153,16 @@ export function createStore(backend) {
       if (touch) api.onLocalChange?.('battle', battle);
     },
     async deleteTeam(id) { await api.saveTeam({id, deleted: true, updatedAt: Date.now(), createdAt: 0}); },
-    async deleteBattle(id) { await api.saveBattle({id, deleted: true, updatedAt: Date.now(), createdAt: 0}); },
+    async deleteBattle(id) { await api.saveBattle({id, deleted: true, updatedAt: Date.now(), createdAt: 0}); await api.deleteDraft(id); },
+    // 入力途中の下書き (対戦IDをキーにした端末ローカルの補助データ)。
+    // 対戦レコードには混ぜない: state の一覧に入れないので同期・書き出しの対象にならず、
+    // replay や保存形式の互換にも影響しない。失敗しても対戦の保存エラーには出さない。
+    async saveDraft(battleId, draft) { try { await backend.set(`draft:${battleId}`, draft); } catch { /* 下書きは補助データなので黙って諦める */ } },
+    async loadDraft(battleId) {
+      try { const row = (await backend.getAll()).find(([k]) => k === `draft:${battleId}`); return row ? row[1] : null; }
+      catch { return null; }
+    },
+    async deleteDraft(battleId) { try { await backend.del(`draft:${battleId}`); } catch { /* 無視 */ } },
     async saveSettings(patch) {
       state.settings = {...state.settings, ...patch};
       emit();

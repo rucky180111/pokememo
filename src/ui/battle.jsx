@@ -58,7 +58,7 @@ export function BattleScreen({id}) {
     store.saveBattle(b);
     return out;
   };
-  const props = {battle, ctx, mut, usage, setTab, toast, focusSide, onDelete: () => setConfirm(true)};
+  const props = {battle, ctx, mut, usage, setTab, toast, focusSide, store, onDelete: () => setConfirm(true)};
   const body = t => {
     switch (t) {
       case 'setup': return <SelectTab {...props} />;
