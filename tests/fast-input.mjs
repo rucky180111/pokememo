@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import {chromium} from 'playwright';
 import {serve} from './serve.mjs';
 import {newTeam, newBuild, newBattle, newOpp, normalizeBattle, sendOut} from '../src/engine/battle.js';
+import {dex} from '../src/engine/dex.js';
 
 const {server, url} = await serve();
 let browser;
@@ -112,8 +113,13 @@ try {
     await mine.getByRole('button', {name:'記録', exact:true}).click();
     check((await state()).state.mons.opp[0].hp, 40, '中間の確定操作なしでHPを保存');
     await opp.getByRole('tab', {name:'技・ダメ計', exact:true}).click();
-    const suggestion = opp.locator('.pl-suggestions button').first();
-    await suggestion.click();
+    // 候補は使用率順でデータ更新のたびに入れ替わる。先頭が変化技（例: ステルスロック）だと
+    // 残りHP入力が開かないため、先頭ではなく「最初に現れる攻撃技」の候補を選ぶ。
+    const bpByJa = new Map(Object.values(dex.moves).map(m => [m.j, m.bp || 0]));
+    const suggestionTexts = await opp.locator('.pl-suggestions button').allInnerTexts();
+    const dmgIdx = suggestionTexts.findIndex(t => (bpByJa.get(t.trim().split(/\s+/)[0]) || 0) > 0);
+    assert.ok(dmgIdx >= 0, '未判明技の候補に攻撃技がある');
+    await opp.locator('.pl-suggestions button').nth(dmgIdx).click();
     check(await opp.getByLabel('残りHP', {exact:true}).inputValue(), '', '未判明技の候補から直接入力');
     await opp.getByLabel('残りHP', {exact:true}).fill('100');
     await opp.getByRole('button', {name:'残りHPの調整を1減らす', exact:true}).click();
