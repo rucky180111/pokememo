@@ -3,7 +3,7 @@ import {dex,speciesName,moveName,itemName,abilityName,STAT_JA} from '../engine/d
 import {currentAbility,currentSpecies} from '../engine/calc.js';
 import {damageRange} from '../engine/damage-range.js';
 import {attackTable} from '../engine/board.js';
-import {replay,canReplay} from '../engine/flow.js';
+import {replay,canReplay,ppLeft} from '../engine/flow.js';
 import {Sprite,TypeChip,Toggle,Sheet,Empty,cx,fmtPct} from './common.jsx';
 import {DamageLab} from './dmglab.jsx';
 
@@ -96,11 +96,17 @@ function DamagePanel({side,battle,preview,idx,crit,focusedIdx,stateText,onPick})
  const table=useMemo(()=>attackTable(preview,side,idx,{crit,includeStatus:true,includeFainted:true}),[preview,side,idx,crit]);
  const moves=(table?.moves||[]).slice(0,side==='me'?4:8);
  const ranges=useMemo(()=>moves.map(m=>({...m,cells:(table?.targets||[]).map(t=>({...t,r:damageRange(preview,side,idx,t.idx,m.id,{crit})}))})),[preview,side,idx,crit,table]);
+ // 判明済みの技は記録から数えた残りPPも出す (相手は基本PP基準: ポイントマックスの有無は分からない)。
+ // 推定技 (相手の未判明技) には付けない。
+ const ppOf=m=>{
+  if(side==='opp'&&!(battle.opp[idx]?.moves||[]).includes(m.id))return null;
+  return ppLeft(battle,side,idx,m.id);
+ };
  const atkSpecies=idx!=null?currentSpecies(preview.build(side,idx),preview.cond(side,idx)):null;
  return <section class={cx('damage-panel',side)}>
   <header class="damage-panel-head"><b>{side==='me'?'与ダメージ':'被ダメージ'}</b>{atkSpecies&&<span class="damage-panel-atk"><Sprite id={atkSpecies} size={24}/>{speciesName(atkSpecies)}</span>}{stateText(side,idx)&&<span class="damage-panel-effects">攻撃側：{stateText(side,idx)}</span>}</header>
-  <div class="damage-move-grid">{ranges.map(m=><section class="damage-move" key={m.id}>
-   <header><TypeChip type={dex.moves[m.id].t} small/><b>{moveName(m.id)}</b><small>{dex.moves[m.id].c==='Z'?'変化技':`${dex.moves[m.id].c==='P'?'物理':'特殊'}・威力${dex.moves[m.id].bp || '変動'}`}</small></header>
+  <div class="damage-move-grid">{ranges.map(m=>{const pp=ppOf(m);return <section class="damage-move" key={m.id}>
+   <header><TypeChip type={dex.moves[m.id].t} small/><b>{moveName(m.id)}</b>{pp&&<span class={cx('damage-pp num',pp.left===0&&'out')} title={side==='opp'?'残りPP（記録した使用回数から・基本PP基準）':'残りPP（記録した使用回数から）'}>PP {pp.left}/{pp.max}{pp.left===0?'・PP切れ':''}</span>}<small>{dex.moves[m.id].c==='Z'?'変化技':`${dex.moves[m.id].c==='P'?'物理':'特殊'}・威力${dex.moves[m.id].bp || '変動'}`}</small></header>
    <div class="damage-six">{m.cells.map(t=>{const r=t.r;const tc=preview.cond(t.side,t.idx);const cur=tc?.fainted?0:(tc?.hp??100);const two=r?.rangeMode==='candidates'&&r.lowResult&&r.highResult&&!sameScen(r.lowResult,r.highResult);const scenLabels=side==='me'?['耐久全振り','耐久無振り']:['最小側','最大側'];return <button key={t.idx} class={cx('damage-target',t.idx===focusedIdx&&'focused',t.active&&'active')} onClick={()=>onPick(side,t,m.id,r)}>
     <span class="damage-target-name"><Sprite id={currentSpecies(preview.build(t.side,t.idx),preview.cond(t.side,t.idx))} size={28}/><b>{speciesName(currentSpecies(preview.build(t.side,t.idx),preview.cond(t.side,t.idx)))}</b>{preview.cond(t.side,t.idx).fainted&&<small>瀕死</small>}</span>
     {!r?.ok?<small class="muted">計算条件を確認</small>:r.status?<span class="muted">変化技</span>:r.immune?<b class="muted">効果なし</b>:two?<>
@@ -112,7 +118,7 @@ function DamagePanel({side,battle,preview,idx,crit,focusedIdx,stateText,onPick})
     </>}
     <span class="damage-cell-caption"><small class="damage-cell-note">{r?.rangeMode==='assumed'?'想定配分':two?'':r?.koText||''}</small>{stateText(t.side,t.idx)&&<small class="damage-cell-effects">{stateText(t.side,t.idx)}</small>}</span>
    </button>;})}</div>
-  </section>)}</div>
+  </section>;})}</div>
   {!moves.length&&<Empty>攻撃側の技が未登録です。盤面で技を登録してください。</Empty>}
  </section>;
 }

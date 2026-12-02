@@ -159,7 +159,7 @@ export function ActForm({battle, ctx, usage, side, mon, init, onSubmit, onCancel
     }
     return {type: i.type || null, move: i.move || '', to: i.to ?? null, target: t, mega: !!i.mega, megaForme: i.megaForme || '',
       outcome: i.cant ? 'cant' : i.miss ? 'miss' : i.protect ? 'protect' : 'hit', hp, crit: !!i.crit, hits: i.hits || 0,
-      defItem: i.defItem?.item || '', atkItem: i.atkItem?.item || '', endured: !!i.endured, healedBy: i.healedBy || [], hpMode: 'left', secFx: i.secFx || [], selfFx: i.selfFx || [], atkHp: Number.isFinite(i.atkHpAfter) ? String(side === 'me' ? Math.round(i.atkHpAfter * maxHPOf(battle, mon) / 100) : i.atkHpAfter) : '', forceTo: i.forceTo ?? null, inflict: i.inflict || (i.move ? STATUS_MOVE[i.move] || '' : '')};
+      defItem: i.defItem?.item || '', atkItem: i.atkItem?.item || '', endured: !!i.endured, healedBy: i.healedBy || [], hpMode: 'left', secFx: i.secFx || [], selfFx: i.selfFx || [], selfAsked: i.selfAsked || [], atkHp: Number.isFinite(i.atkHpAfter) ? String(side === 'me' ? Math.round(i.atkHpAfter * maxHPOf(battle, mon) / 100) : i.atkHpAfter) : '', forceTo: i.forceTo ?? null, inflict: i.inflict || (i.move ? STATUS_MOVE[i.move] || '' : '')};
   };
   const [f, setF] = useState(fromInit);
   const [pick, setPick] = useState(null);
@@ -214,6 +214,8 @@ export function ActForm({battle, ctx, usage, side, mon, init, onSubmit, onCancel
       secFx: h && ff.secFx?.length ? ff.secFx : undefined,
       hpUnknown: h && ff.hpUnknown && hpAfter == null ? true : undefined,
       selfFx: h && ff.selfFx?.length ? ff.selfFx : undefined,
+      // 「攻撃した側のHPの変化」を聞いて答えたときは、候補にあった効果の控えも残す (起きなかった効果の否定に使う)
+      selfAsked: h && ff.selfDone ? selfList(ff).map(x => x.k) : (h && ff.selfAsked?.length ? ff.selfAsked : undefined),
       atkHpAfter: h && ff.selfFx?.length && ff.atkHp !== '' && ff.atkHp != null ? (side === 'me' ? (Number(ff.atkHp) / maxHPOf(battle, mon)) * 100 : Number(ff.atkHp)) : undefined,
       target: double ? tgt : null, hpAfter, healedBy: h && hpAfter != null && ff.healedBy.length ? ff.healedBy : undefined, inflict: h && ff.inflict ? ff.inflict : '',
       to: m2 && PIVOT_MOVES.has(ff.move) && h && ff.to != null ? ff.to : null,

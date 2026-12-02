@@ -3,6 +3,7 @@ import {dex, speciesName, moveName, statsOf, itemName, abilityName, TYPE_JA, typ
 import {currentSpecies, typesOf, currentAbility, finalSpeed, disguiseIntact, defaultHits, calcDamage, makesContact, grounded} from './calc.js';
 import moveEffects from '../generated/move-effects.json' with {type: 'json'};
 import {inferHpEffects} from './infer-hp-effects.js';
+import {inferNegatives, denyFact} from './infer-negative.js';
 
 export const ENTRY_ABILITIES = new Set(['drizzle','drought','sandstream','snowwarning','electricsurge','grassysurge','mistysurge','psychicsurge','intimidate','download','screencleaner','imposter','trace','hospitality','curiousmedicine']);
 export const FORCE_MOVES = new Set(['dragontail', 'circlethrow', 'roar', 'whirlwind']);
@@ -88,7 +89,7 @@ function sleepBlocked(b, side, i, res) {
 }
 // マジックミラーではね返る変化技
 const BOUNCE = new Set(['stealthrock', 'spikes', 'toxicspikes', 'stickyweb', 'yawn', 'taunt', 'encore', 'thunderwave', 'willowisp', 'toxic', 'glare', 'spore', 'sleeppowder', 'stunspore', 'hypnosis', 'leechseed', 'partingshot', 'charm', 'faketears', 'scaryface', 'screech', 'roar', 'whirlwind', 'trick', 'switcheroo', 'soak', 'magicpowder', 'trickortreat', 'forestscurse', 'nobleroar', 'tickle', 'stringshot', 'cottonspore', 'disable', 'torment', 'embargo', 'healblock', 'confuseray', 'swagger', 'sweetkiss', 'teeterdance', 'gastroacid', 'worryseed', 'simplebeam', 'entrainment', 'skillswap', 'poisonpowder', 'lovelykiss', 'sing', 'grasswhistle', 'darkvoid', 'yawn', 'defog', 'memento', 'babydolleyes', 'playnice', 'venomdrench', 'tearfullook', 'captivate', 'meanlook', 'block', 'spiderweb']);
-import {clone, other, buildOf, condOf, sendOut, megaEvolve, applyMoveEffects, applyBoosts, setHP, turnNumber, UNDO_DEPTH, defaultAbilityResolver, applyEntryAbility, setWeather, setTerrain, setSideFlag, setFieldFlag, WEATHER_JA, TERRAIN_JA, WEATHER_ABILITY, TERRAIN_ABILITY, STAT_JA_FULL, maxHPOf, activeItem, healHP, unknownHP} from './battle.js';
+import {clone, other, buildOf, condOf, sendOut, megaEvolve, applyMoveEffects, applyBoosts, setHP, turnNumber, UNDO_DEPTH, defaultAbilityResolver, applyEntryAbility, setWeather, setTerrain, setSideFlag, setFieldFlag, WEATHER_JA, TERRAIN_JA, WEATHER_ABILITY, TERRAIN_ABILITY, STAT_JA_FULL, maxHPOf, activeItem, healHP, unknownHP, PIVOT_MOVES} from './battle.js';
 import {boardContext} from './board.js';
 import {inferFromTaken, inferFromDealt, applyInference, inferable, applyHpConstraint} from './infer-dmg.js';
 import {inferSpeeds} from './infer.js';
@@ -189,14 +190,8 @@ export function endTurn(b, usage, opts = {}) {
     if (sd.tailwind && sd.since?.tailwind != null && t.n - sd.since.tailwind + 1 >= 4) { setSideFlag(b, side, 'tailwind', false); log.push(`${side === 'me' ? '自分' : '相手'}のおいかぜが終了 (4ターン)`); }
   }
   if (b.state.field.trickRoom && b.state.field.since?.trickRoom != null && t.n - b.state.field.since.trickRoom + 1 >= 5) { setFieldFlag(b, 'trickRoom', false); log.push('トリックルームが終了 (5ターン)'); }
+  if (b.state.field.gravity && b.state.field.since?.gravity != null && t.n - b.state.field.since.gravity + 1 >= 5) { setFieldFlag(b, 'gravity', false); log.push('じゅうりょくが終了 (5ターン)'); }
   for (const [k, l] of [['magicRoom', 'マジックルーム'], ['wonderRoom', 'ワンダールーム']]) if (b.state.field[k] && b.state.field.since?.[k] != null && t.n - b.state.field.since[k] + 1 >= 5) { setFieldFlag(b, k, false); log.push(`${l}が終了 (5ターン)`); }
-  // 天候・フィールド・トリックルームの残りターンの目安
-  const f = b.state.field;
-  for (const [key, label, base, ext] of [['weather', '天候', 5, 8], ['terrain', 'フィールド', 5, 8]]) {
-    if (!f[key] || f.since?.[key] == null) continue;
-    const n = t.n - f.since[key] + 1;
-    void n; void base; void ext; void label;
-  }
   // やどりぎのタネで吸い取った量 (自分の回復量) から、相手の最大HP → HPの能力ポイントが分かる
   for (const h of opts.hpFacts || []) {
     const o = b.opp[h.opp];
@@ -206,8 +201,26 @@ export function endTurn(b, usage, opts = {}) {
     if (base == null) continue;
     log.push(`相手の${speciesName(o.species)}: やどりぎのタネの回復量 ${h.drain} から ${applyHpConstraint(o, sp => Math.floor(statsOf(currentSpecies(o, condOf(b, 'opp', h.opp)), [sp, 0, 0, 0, 0, 0], 'Serious')[0] / 8) === h.drain)}`);
   }
-  // 5ターン目 (延長なら8ターン目) の天候・フィールド・壁: 終わったかどうか → 延長する持ち物の判定
+  // ターン終了時のHP観測から「起きなかった回復」を割り出す / 攻撃を受けても交代しなかった相手の持ち物を割り出す
+  inferResidualDenials(b, t, opts.negFacts || opts.hpFacts, res, log);
+  inferEjectDenials(b, t, log);
+  // 5ターン目の天候・フィールド・壁: 終わったかどうか → 延長する持ち物の判定
   for (const x of opts.expiry || []) log.push(...applyExpiry(b, x));
+  // 持続が確定している効果 (起こした側の持ち物が判明済み。自分の持ち物は常に判明) と、
+  // 未確定でも上限の8ターンに達した効果は、確認なしで自動的に終わらせる
+  for (const key of ['weather', 'terrain']) {
+    const info = effectInfo(b, key, t.n);
+    if (!info || info.age < info.endAt) continue;
+    const label = key === 'weather' ? `天候 (${WEATHER_JA[b.state.field.weather]})` : TERRAIN_JA[b.state.field.terrain];
+    if (key === 'weather') setWeather(b, ''); else setTerrain(b, '');
+    log.push(`${label}が終了 (${info.endAt}ターン)`);
+  }
+  for (const side of ['me', 'opp']) for (const k of Object.keys(SCREEN_JA)) {
+    const info = effectInfo(b, `${side}.${k}`, t.n);
+    if (!info || info.age < info.endAt) continue;
+    setSideFlag(b, side, k, false);
+    log.push(`${side === 'me' ? '自分' : '相手'}の${SCREEN_JA[k]}が終了 (${info.endAt}ターン)`);
+  }
   autoCureBerries(b, log);
   for (const sd of ['me', 'opp']) for (const c of b.state.mons[sd]) if (c) c.hazard = false;
   t.open = false;
@@ -217,7 +230,7 @@ export function endTurn(b, usage, opts = {}) {
       if (i != null && !condOf(b, side, i).fainted && !opts.confirmedHP?.includes(`${side}${i}`)) condOf(b, side, i).hpUnknown = true;
     }
   } else delete t.incomplete;
-  t.end = {incomplete: !!opts.incomplete, confirmedHP: opts.confirmedHP?.length ? opts.confirmedHP : undefined, noOrder: !!(opts.noOrder || opts.incomplete || t.noOrder), resFirst: opts.resFirst || undefined, hpFacts: opts.hpFacts?.length ? opts.hpFacts : undefined, expiry: opts.expiry?.length ? opts.expiry : undefined, moody: opts.moody?.length ? opts.moody : undefined};
+  t.end = {incomplete: !!opts.incomplete, confirmedHP: opts.confirmedHP?.length ? opts.confirmedHP : undefined, noOrder: !!(opts.noOrder || opts.incomplete || t.noOrder), resFirst: opts.resFirst || undefined, hpFacts: opts.hpFacts?.length ? opts.hpFacts : undefined, negFacts: opts.negFacts?.length ? opts.negFacts : undefined, expiry: opts.expiry?.length ? opts.expiry : undefined, moody: opts.moody?.length ? opts.moody : undefined};
   t.auto.push(...log);
   b.updatedAt = Date.now();
   return log;
@@ -416,7 +429,7 @@ export function addAct(b, input, usage) {
           ictx.ability = (sd, i) => { const bd = ictx.build(sd, i); return bd ? currentAbility(bd, ictx.cond(sd, i)) : ''; };
           // きあいのタスキで耐えた = 満タンから倒れるだけのダメージが入っていた (下限だけ分かる)
           const os = dex.species[b.opp[oppIdx].species];
-          const iopt = {crit: a.flags.crit, itemUnknown: !b.opp[oppIdx].item, abilityUnknown: !b.opp[oppIdx].ability && os.ab.length > 1, atLeast: sash || knockedOut, ...(heal && !knockedOut && side === 'me' ? {tol: 2} : {}),
+          const iopt = {crit: a.flags.crit, itemUnknown: !b.opp[oppIdx].item, itemNot: b.opp[oppIdx].itemNot || [], abilityUnknown: !b.opp[oppIdx].ability && os.ab.length > 1, atLeast: sash || knockedOut, ...(heal && !knockedOut && side === 'me' ? {tol: 2} : {}),
             hits: input.hits ? {[a.move]: input.hits} : undefined, displayHP: side === 'me' && !heal};
           if (side === 'me' && input.postResidual && !heal && Number.isInteger(before)) iopt.damageByHP = damageBeforeResidual(b, tgt.mon, before, input.postResidual);
           let r;
@@ -644,6 +657,7 @@ export function addAct(b, input, usage) {
     log.push(`${speciesName(buildOf(b, h.side, h.mon).species)}: 行動後HP ${Math.round(h.hpAfter)}%`);
   }
   if (evidenceBefore) inferHpEffects(b, evidenceBefore, a, input, usage, log);
+  if (evidenceBefore) inferNegatives(b, evidenceBefore, a, input, log);
   if (input.hpUnknown) a.hpUnknown = true;
   a.auto = log;
   a.in = inputCopy(input);
@@ -1046,8 +1060,13 @@ export function replay(b, usage, opts = {}) {
   b.opp.forEach((o, i) => {
     const s0 = start.opp?.[i];
     if (!s0 || s0.species !== o.species) return;
+    // 否定 (itemNot / abilityNot / deniedFacts) は記録から導き直す。導出でない手動の否定だけは引き継ぐ
+    const derived = o.deniedFacts || [];
+    const keepAbNot = (o.abilityNot || []).filter(id => !derived.some(d => d.kind === 'ability' && d.id === id));
+    const keepItNot = (o.itemNot || []).filter(id => !derived.some(d => d.kind === 'item' && d.id === id));
     // 特性は対戦を通して変わらないので、分かっていれば最初から入れて再生する (登場時の特性の処理が正しくなる)
-    Object.assign(o, {item: knownItems.has(i) ? knownItems.get(i) : s0.item || '', ability: !forget.has(`ability:${i}`) && prev[i]?.species === o.species && prev[i].ability ? prev[i].ability : s0.ability || '', moves: [...(s0.moves || [])], statOk: s0.statOk ?? null, speOk: s0.speOk ?? null, scarfLikely: !!s0.scarfLikely, megaSeen: !!s0.megaSeen});
+    Object.assign(o, {item: knownItems.has(i) ? knownItems.get(i) : s0.item || '', ability: !forget.has(`ability:${i}`) && prev[i]?.species === o.species && prev[i].ability ? prev[i].ability : s0.ability || '', moves: [...(s0.moves || [])], statOk: s0.statOk ?? null, speOk: s0.speOk ?? null, scarfLikely: !!s0.scarfLikely, megaSeen: !!s0.megaSeen,
+      abilityNot: [...new Set([...(s0.abilityNot || []), ...keepAbNot])], itemNot: [...new Set([...(s0.itemNot || []), ...keepItNot])], deniedFacts: clone(s0.deniedFacts || [])});
   });
   b.turns = old.slice(0, fromTurn);
   for (const t of old.slice(fromTurn)) {
@@ -1113,6 +1132,7 @@ export function deleteActs(b, selections, usage) {
     // このターンの観測HPから導いた制約は、削除前の盤面に依存する。
     if (affected && t.end) {
       delete t.end.hpFacts;
+      delete t.end.negFacts;
       delete t.end.confirmedHP;
     }
     return t.acts.length > 0 || !t.open;
@@ -1147,7 +1167,7 @@ export function moveAct(b, ti, ai, delta, usage) {
   const a = t.acts[ai], c = t.acts[aj];
   if (a.type === 'event' || c.type === 'event') return {ok: false, reason: '出来事の記録とは並び替えできません'};
   if (a.endCorrection || c.endCorrection) return {ok: false, reason: 'ターン終了後のHP補正が付いた記録は並び替えできません'};
-  if (t.end?.hpFacts?.length) return {ok: false, reason: 'ターン終了時のHP観測があるため、このターンは並び替えできません'};
+  if (t.end?.hpFacts?.length || t.end?.negFacts?.length) return {ok: false, reason: 'ターン終了時のHP観測があるため、このターンは並び替えできません'};
   [t.acts[ai], t.acts[aj]] = [c, a];
   const checkpoint = (a.in?.retroItem || a.in?.retroAbility || c.in?.retroItem || c.in?.retroAbility) ? undefined : t.before;
   if (!replay(b, usage, {fromTurn: ti, checkpoint})) {
@@ -1181,7 +1201,7 @@ export function recordStatusAt(b, {side, mon, status}, at, usage) {
   const {ti, ai, when} = at;
   if (!canReplay(b) || !Number.isInteger(ti) || !Number.isInteger(ai) || !b.turns[ti]?.acts[ai] || !['before','after'].includes(when)) return false;
   b.turns[ti].acts.splice(ai + (when === 'after' ? 1 : 0), 0, {type:'event',kind:'status',side,mon,in:ev});
-  for (const t of b.turns.slice(ti)) if (t.end) { delete t.end.hpFacts; delete t.end.confirmedHP; }
+  for (const t of b.turns.slice(ti)) if (t.end) { delete t.end.hpFacts; delete t.end.negFacts; delete t.end.confirmedHP; }
   return replay(b,usage);
 }
 
@@ -1396,7 +1416,7 @@ export function residualCandidates(b, usage) {
       if (!build || !cond || cond.fainted) continue;
       const types = typesOf(build, cond) || [];
       const known = ctx.strictAbility(b, side, mon);
-      const abs = known ? [known] : side === 'opp' ? (dex.species[currentSpecies(build, cond)]?.ab || []) : [];
+      const abs = known ? [known] : side === 'opp' ? (dex.species[currentSpecies(build, cond)]?.ab || []).filter(a => !(b.opp[mon].abilityNot || []).includes(a)) : [];
       const sure = ab => known === ab;
       const maybe = ab => abs.includes(ab);
       if (maybe('magicguard') && sure('magicguard')) { /* 定数ダメージを受けない */ }
@@ -1512,12 +1532,16 @@ export function finishTurn(b, usage, {residual = [], noOrder = false, incomplete
     if (drain > 0 && fin < max && seeded != null) hpFacts.push({opp: seeded, drain});
   }
   // 相手: ターン終了時の処理の前後の表示 (%) から最大HPを絞り込む
+  // negFacts は「起きなかった回復」の否定用で、処理が何も選ばれなかった (steps が空の) 場合も含める
+  const negFacts = [];
   for (const [k, val] of Object.entries(finalHp)) {
     if (!k.startsWith('opp') || val == null) continue;
     const mon = Number(k.slice(3));
     const c = condOf(b, 'opp', mon);
     const steps = residual.filter(r => r.side === 'opp' && r.mon === mon).map(r => stepOf(b, 'opp', mon, r.key));
-    if (!c || c.fainted || c.hpUnknown || !steps.length || steps.some(x => !x) || !Number.isInteger(c.hp)) continue;
+    if (!c || c.fainted || c.hpUnknown || steps.some(x => !x) || !Number.isInteger(c.hp)) continue;
+    negFacts.push({opp: mon, d0: c.hp, d1: Math.round(val), steps});
+    if (!steps.length) continue;
     hpFacts.push({opp: mon, d0: c.hp, d1: Math.round(val), steps});
   }
   for (const r of residual) {
@@ -1536,7 +1560,7 @@ export function finishTurn(b, usage, {residual = [], noOrder = false, incomplete
     if (c && !c.fainted && (c.hpUnknown || (side === 'me' ? Math.abs(c.hp - val) > 0.7 : Math.abs(c.hp - val) > 1e-6))) log.push(...addEvent(b, {kind: 'hp', side, mon, hpAfter: val, note: 'ターン終了後に確認', turnEnd: true}, usage));
   }
   const confirmedHP = Object.entries(finalHp).filter(([, value]) => Number.isFinite(value)).map(([key]) => key);
-  log.push(...endTurn(b, usage, {noOrder, incomplete, confirmedHP, resFirst, hpFacts, expiry, moody}));
+  log.push(...endTurn(b, usage, {noOrder, incomplete, confirmedHP, resFirst, hpFacts, negFacts, expiry, moody}));
   if (b.kind !== 'sim' && ['win','lose','draw'].includes(result)) b.result=result;
   t.undoEnd = {...undoSnapshot,guard:endUndoGuard(b,t)};
   return log;
@@ -1671,23 +1695,65 @@ function onHitEffects(b, {side, mon, move, hits, crit, tgt, before, defItem, onl
   if (action && log.length > abilityLogStart) action.hitAbility = ab;
 }
 
-// ---- 5ターン目の天候・フィールド・壁 ----
+// ---- 天候・フィールド・壁の持続ターン (5ターン、延長アイテムで8ターン) ----
 const EXTENDER = {weather: {Rain: 'damprock', Sun: 'heatrock', Sand: 'smoothrock', Snow: 'icyrock'}, terrain: 'terrainextender', screen: 'lightclay'};
 const SCREEN_JA = {reflect: 'リフレクター', lightScreen: 'ひかりのかべ', auroraVeil: 'オーロラベール'};
 
-/** ターン終了時に「終わったか」を聞く候補。経過が5ターン目・8ターン目のもの */
+/**
+ * 効果1件の持続情報。key は 'weather' | 'terrain' | '<side>.reflect' 等。
+ * {age: 何ターン目か, dur: 確定した持続 (5|8) / 未確定なら null, limit: 終了するターン数, left: あと何ターン, known}
+ * 持続が確定するのは「起こしたポケモンの持ち物が判明している」とき (自分の持ち物は常に判明)。
+ * 未確定なのは、相手が起こして持ち物が未判明のときと、起こした記録がない (手動で付けた等) ときだけ。
+ * その場合はまず5ターンで数え、過ぎたら上限の8ターンで数える。効果がなければ null。
+ */
+export function effectInfo(b, key, now = turnNumber(b)) {
+  const f = b.state.field;
+  let active = false, since, by, ext;
+  if (key === 'weather') { active = !!f.weather; since = f.since?.weather; by = f.by?.weather; ext = EXTENDER.weather[f.weather]; }
+  else if (key === 'terrain') { active = !!f.terrain; since = f.since?.terrain; by = f.by?.terrain; ext = EXTENDER.terrain; }
+  else {
+    const [side, k] = key.split('.');
+    if (!SCREEN_JA[k]) return null; // 対象は壁だけ (おいかぜ等は対象外)
+    const sd = b.state.sides[side];
+    active = !!sd?.[k]; since = sd?.since?.[k]; by = sd?.by?.[k]; ext = EXTENDER.screen;
+  }
+  if (!active || since == null) return null;
+  const age = now - since + 1;
+  let dur = null;
+  if (by) {
+    const bd = buildOf(b, by.side, by.mon);
+    if (bd && (by.side !== 'opp' || bd.item)) dur = bd.item === ext ? 8 : 5;
+  }
+  const limit = dur ?? (age > 5 ? 8 : 5);
+  // 自動終了するのは、確定した持続に達したときか、未確定でも上限の8ターンに達したときだけ
+  // (未確定の5ターン目は「終わったか」の確認待ちなので消さない)
+  return {age, dur, limit, endAt: dur ?? 8, left: Math.max(0, limit - age + 1), known: dur != null};
+}
+
+/** 盤面表示用: あと何ターン続くか {left, known}。対象の効果がなければ null */
+export function effectLeft(b, key) {
+  const info = effectInfo(b, key);
+  return info ? {left: info.left, known: info.known} : null;
+}
+
+/**
+ * ターン終了時に「終わったか」を聞く候補。
+ * 持続が確定している効果は自動で終わるので聞かない。聞くのは未確定のまま5ターン目を迎えたものだけ。
+ */
 export function expiryCandidates(b) {
   const t = openTurn(b);
   if (!t) return [];
   const out = [];
   const f = b.state.field;
-  const age = since => (since == null ? 0 : t.n - since + 1);
   const who = by => (by ? `${by.side === 'me' ? '自分' : '相手'}の${speciesName(buildOf(b, by.side, by.mon)?.species)}` : '');
-  if (f.weather && [5, 8].includes(age(f.since?.weather))) out.push({key: 'weather', label: `天候 (${WEATHER_JA[f.weather]})`, n: age(f.since.weather), by: f.by?.weather, byName: who(f.by?.weather)});
-  if (f.terrain && [5, 8].includes(age(f.since?.terrain))) out.push({key: 'terrain', label: TERRAIN_JA[f.terrain], n: age(f.since.terrain), by: f.by?.terrain, byName: who(f.by?.terrain)});
-  for (const side of ['me', 'opp']) {
-    const sd = b.state.sides[side];
-    for (const k of Object.keys(SCREEN_JA)) if (sd[k] && [5, 8].includes(age(sd.since?.[k]))) out.push({key: `${side}.${k}`, label: `${side === 'me' ? '自分' : '相手'}の${SCREEN_JA[k]}`, n: age(sd.since[k]), by: sd.by?.[k], byName: who(sd.by?.[k])});
+  const keys = [['weather', `天候 (${WEATHER_JA[f.weather]})`], ['terrain', TERRAIN_JA[f.terrain]]];
+  for (const [key, label] of keys) {
+    const info = effectInfo(b, key, t.n);
+    if (info && !info.known && info.age === 5) out.push({key, label, n: 5, by: key === 'weather' ? f.by?.weather : f.by?.terrain, byName: who(key === 'weather' ? f.by?.weather : f.by?.terrain)});
+  }
+  for (const side of ['me', 'opp']) for (const k of Object.keys(SCREEN_JA)) {
+    const info = effectInfo(b, `${side}.${k}`, t.n);
+    if (info && !info.known && info.age === 5) out.push({key: `${side}.${k}`, label: `${side === 'me' ? '自分' : '相手'}の${SCREEN_JA[k]}`, n: 5, by: b.state.sides[side].by?.[k], byName: who(b.state.sides[side].by?.[k])});
   }
   return out;
 }
@@ -1843,6 +1909,74 @@ export function inferHpFromDisplay(b, oppIdx, d0, d1, steps) {
   if (n === 33) return '';
   if (n === 0) return `相手の${speciesName(o.species)}: HPの表示 ${d0}% → ${d1}% に合うHPがありません (入力を確認してください)`;
   return `相手の${speciesName(o.species)}: HPの表示 ${d0}% → ${d1}% から ${applyHpConstraint(o, ok)}`;
+}
+
+/**
+ * ターン終了時のHP観測 (hpFacts) から、起きなかった回復を割り出す。
+ * 選ばれた処理だけで表示の変化を説明できて、たべのこし等の回復を足すと説明できなくなる場合だけ否定する。
+ */
+function inferResidualDenials(b, t, hpFacts, res, log) {
+  for (const h of hpFacts || []) {
+    if (!h.steps) continue;
+    const mon = h.opp, o = b.opp[mon], c = condOf(b, 'opp', mon);
+    if (!o || !c || c.fainted || c.tricked || c.hpUnknown) continue;
+    const sid = currentSpecies(o, c);
+    const possible = steps => {
+      for (let sp = 0; sp <= 32; sp++) {
+        if (o.statOk?.hp && o.statOk.hp[sp] !== '1') continue;
+        const max = statsOf(sid, [sp, 0, 0, 0, 0, 0], 'Serious')[0];
+        const lo = h.d0 === 100 ? max : h.d0 === 1 ? 1 : Math.max(1, Math.ceil(h.d0 * max / 100));
+        const hi = h.d0 === 100 ? max : Math.min(max, Math.ceil((h.d0 + 1) * max / 100) - 1);
+        for (let hp = lo; hp <= hi; hp++) {
+          let h2 = hp;
+          for (const st of steps) h2 = Math.max(0, stepHp(st, h2, max));
+          if (dispPct(h2, max) === h.d1) return true;
+        }
+      }
+      return false;
+    };
+    if (!possible(h.steps)) continue; // 選ばれた処理だけでも説明がつかないなら、観測の切り分けに使わない
+    const keys = new Set(h.steps.map(s => s.k));
+    const healBlocked = (c.healBlock || 0) >= t.n;
+    const w = b.state.field.weather;
+    if (!o.item && !c.itemGone && !b.state.field.magicRoom && res(b, 'opp', mon) !== 'klutz'
+      && !keys.has('leftovers') && h.d0 < 100 && !healBlocked && !possible([...h.steps, {k: 'leftovers'}]))
+      denyFact(b, mon, 'item', 'leftovers', t.n, `${t.n}ターン目の終わり: HPが回復しなかった`, log);
+    if (!o.ability && !healBlocked && h.d0 < 100) {
+      const abs = dex.species[sid]?.ab || [];
+      if (w === 'Rain' && abs.includes('raindish') && !keys.has('raindish') && !possible([...h.steps, {k: 'raindish'}]))
+        denyFact(b, mon, 'ability', 'raindish', t.n, `${t.n}ターン目の終わり: あめでもHPが回復しなかった`, log);
+      if (w === 'Snow' && abs.includes('icebody') && !keys.has('icebody') && !possible([...h.steps, {k: 'icebody'}]))
+        denyFact(b, mon, 'ability', 'icebody', t.n, `${t.n}ターン目の終わり: ゆきでもHPが回復しなかった`, log);
+    }
+  }
+}
+
+/**
+ * ダメージを受けて倒れず、そのまま場に残った相手は、だっしゅつボタンでもレッドカードでもない。
+ * そのターン中にどちらかが交代していたら、持ち物による交代と区別できないので割り出さない。
+ */
+function inferEjectDenials(b, t, log) {
+  if (b.format === 'double') return;
+  for (let i = 0; i < t.acts.length; i++) {
+    const a = t.acts[i];
+    if (a.type !== 'move' || !a.target || a.target.side !== 'opp' || a.eject || a.forceTo != null) continue;
+    if (a.flags?.miss || a.flags?.protect || a.flags?.cant || a.moveImmune) continue;
+    if (a.hpAfter == null || a.hpAfter <= 0 || a.hpBeforeHit == null || a.hpAfter >= a.hpBeforeHit) continue;
+    const mon = a.target.mon, o = b.opp[mon], c = condOf(b, 'opp', mon);
+    if (!o || o.item || !c || c.itemGone || c.tricked || c.fainted) continue;
+    // ちからずく + 追加効果のある技では、どちらも発動しない
+    if (defaultAbilityResolver(b, a.side, a.mon) === 'sheerforce' && dex.moves[a.move]?.sec?.length) continue;
+    const later = t.acts.slice(i + 1);
+    const switchedOut = (side, m) => later.some(x => x.side === side && x.mon === m && (x.type === 'switch' || (x.type === 'event' && x.kind === 'send')));
+    // だっしゅつボタン: 持っている側に交代先が残っていて、そのターン場に残った
+    if (!switchedOut('opp', mon) && b.pick.opp.some(j => j !== mon && !condOf(b, 'opp', j)?.fainted))
+      denyFact(b, mon, 'item', 'ejectbutton', t.n, `${t.n}ターン目: 攻撃を受けても交代しなかった`, log);
+    // レッドカード: 攻撃した側に交代先が残っていて、そのターン交代させられなかった (交代技は元々交代するので区別しない)
+    const attackerDown = later.some(x => x.target?.side === a.side && x.target?.mon === a.mon && x.hpAfter === 0);
+    if (!PIVOT_MOVES.has(a.move) && !attackerDown && !switchedOut(a.side, a.mon) && (b.pick[a.side] || []).some(j => j !== a.mon && !condOf(b, a.side, j)?.fainted))
+      denyFact(b, mon, 'item', 'redcard', t.n, `${t.n}ターン目: 攻撃した相手が交代させられなかった`, log);
+  }
 }
 
 // 処理の種類 → HP計算の手順 (盤面の状態から必要な値を添える)
