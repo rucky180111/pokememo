@@ -10,6 +10,8 @@ import {OppSheet} from './battle.jsx';
 import {SelectionAssessmentHint} from './selection-assessment.jsx';
 import {ClassPickHint} from './class-pickrules.jsx';
 import {SELECTION_MODES,comparisonData,selectionStarted,applySelectionComparison} from '../engine/selection-comparison.js';
+import {selectionCoverage, megaMatchups} from '../engine/selection-coverage.js';
+import {fmtPct} from './common.jsx';
 import {PickRuleHint} from './pickrules.jsx';
 
 const previewName = id => speciesName(selectionSpeciesId(id));
@@ -144,6 +146,8 @@ export function SelectTab({battle, ctx, mut, usage, setTab, toast}) {
         {comparisonStarted&&<p class="hint">対戦開始後は比較のみできます。選出の適用はできません。</p>}
       </section>
 
+      {battle.opp.length > 0 && battle.my.length > 0 && <SelectionCoverage battle={battle} ctx={ctx} />}
+
       <div class="sel-head">
         <h3>自分の選出 <span class="muted">{battle.pick.me.length}/{nPick}・タップした順。先頭{nLead}体が初手</span></h3>
       </div>
@@ -258,4 +262,68 @@ function PartyPicker({battle, rank, start, onClose, onDone}) {
   );
   return <Picker kind="species" title={`相手のパーティ (${n}/6)`} rank={rank} filter={id => !dex.species[id].mega && !dex.species[id].bo} onClose={onClose} onPick={pickOne} header={header}
     actions={<button class="btn primary" disabled={!n} onClick={() => onDone(list)}>確定</button>} />;
+}
+
+// 選出カバー表 (相手ごとに打点と受け) とメガ相性マトリクス。選出 (battle.pick.me) を変えると追随する。
+// 計算の前提はダメージ全体表と同じ (相手の型は使用率ベースの想定、確定数はフルHP前提)。
+function SelectionCoverage({battle, ctx}) {
+  const pickKey = JSON.stringify(battle.pick.me);
+  const rows = useMemo(() => selectionCoverage(ctx, battle.pick.me), [ctx, pickKey, battle.opp, battle.my]);
+  const mega = useMemo(() => megaMatchups(ctx), [ctx, battle.opp, battle.my]);
+  const verdictTag = v => <span class={cx('tag', v === 'good' && 'good', v === 'bad' && 'bad')}>{v === 'good' ? '勝てる' : v === 'bad' ? '厳しい' : '五分'}</span>;
+  const hitCell = (hit, receive) => hit ? (
+    <>{previewName(battle.my[hit.byMon].species)}{receive ? 'で受ける ' : 'の'}{moveName(hit.move)} <b class="num">{fmtPct(hit.minPct)}〜{fmtPct(hit.maxPct)}%</b>{hit.ko && <span class={cx('pa-ko', hit.ko.kind)}> {hit.ko.label}</span>}</>
+  ) : null;
+  return (
+    <section class="box sel-coverage">
+      <h4>選出カバーとメガ相性 <span class="muted">いまの選出で相手6体を見れるか (相手の型は使用率ベースの想定)</span></h4>
+      {!battle.pick.me.length ? <p class="hint">選出を選ぶと、相手ごとの打点と受けを表示します。</p> : (
+        <div class="scroll-x">
+          <table class="cov-table">
+            <thead><tr><th>相手</th><th>判定</th><th>打点 (最大)</th><th>受け (最も受けられる選出)</th></tr></thead>
+            <tbody>
+              {rows.map(r => (
+                <tr class={cx(r.verdict === 'bad' && 'cov-bad')}>
+                  <td><span class="cov-mon"><PreviewSprite id={r.species} size={28} />{previewName(r.species)}</span></td>
+                  <td>{verdictTag(r.verdict)}</td>
+                  <td>{r.offense ? hitCell(r.offense, '') : <span class="bad">有効打なし</span>}</td>
+                  <td>{r.defense ? hitCell(r.defense, true) : <span class="muted">攻撃技なし</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {mega.mine.length > 0 && mega.theirs.length > 0 ? (
+        <>
+          <h5>メガ相性 <span class="muted">メガ後の姿で比較 (相手は想定配分)</span></h5>
+          <div class="scroll-x">
+            <table class="cov-table">
+              <thead><tr><th></th>{mega.theirs.map(t => <th><span class="cov-mon"><Sprite id={t.forme} size={28} />{speciesName(t.forme)}</span></th>)}</tr></thead>
+              <tbody>
+                {mega.mine.map(m => (
+                  <tr>
+                    <th><span class="cov-mon"><Sprite id={m.forme} size={28} />{speciesName(m.forme)}</span></th>
+                    {mega.theirs.map(t => {
+                      const c = mega.cells.find(x => x.me === m && x.opp === t);
+                      return (
+                        <td class={cx('mega-cell', c.verdict)}>
+                          {verdictTag(c.verdict)}
+                          <small>{c.speed === 'fast' ? '先手' : c.speed === 'slow' ? '後手' : '同速'} <span class="num">S{c.mySpe}/{c.oppSpe}</span></small>
+                          <small>与: {c.myHit ? <>{moveName(c.myHit.move)} <span class="num">{fmtPct(c.myHit.maxPct)}%</span>{c.myHit.ko && <span class={cx('pa-ko', c.myHit.ko.kind)}> {c.myHit.ko.label}</span>}</> : '打点なし'}</small>
+                          <small>被: {c.oppHit ? <>{moveName(c.oppHit.move)} <span class="num">{fmtPct(c.oppHit.maxPct)}%</span>{c.oppHit.ko && <span class={cx('pa-ko', c.oppHit.ko.kind)}> {c.oppHit.ko.label}</span>}</> : '打点なし'}</small>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      ) : (
+        <p class="hint">メガ相性: {!mega.mine.length && !mega.theirs.length ? '両者ともメガ候補がいません。' : !mega.mine.length ? '自分のメガ候補がいません (メガストーン持ちを登録すると表示します)。' : '相手にメガ候補がいません。'}</p>
+      )}
+    </section>
+  );
 }

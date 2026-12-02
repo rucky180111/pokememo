@@ -58,11 +58,20 @@ export function BattleScreen({id}) {
     store.saveBattle(b);
     return out;
   };
-  const props = {battle, ctx, mut, usage, setTab, toast, focusSide, onDelete: () => setConfirm(true)};
+  const props = {battle, ctx, mut, usage, setTab, toast, focusSide, store, onDelete: () => setConfirm(true)};
+  const onBoard = tab === 'board';
+  // 盤面タブでは、ターン数・天候・フィールドとターン操作を自分と相手のパネルの間の中央カラムに置く。
+  // TurnBar は盤面の中央と外側で二重に置くと状態が割れるので、盤面タブのときだけ中央に移す。
+  const boardCenter = onBoard ? (
+    <div class="play-center-col arena-turnbar">
+      <FieldBar battle={battle} mut={mut} usage={usage} />
+      <TurnBar {...props} />
+    </div>
+  ) : null;
   const body = t => {
     switch (t) {
       case 'setup': return <SelectTab {...props} />;
-      case 'board': return <Arena {...props} wide={wide} />;
+      case 'board': return <Arena {...props} wide={wide} center={boardCenter} />;
       case 'dmg': return <div class="page-in damage-workspace"><DamageOverview {...props} /></div>;
       case 'log': return <LogTab {...props} />;
       case 'stat': return <div class="page-in"><PredictTab {...props} /></div>;
@@ -86,9 +95,9 @@ export function BattleScreen({id}) {
           <button role="tab" aria-selected={tab === k} class={cx(tab === k && 'on')} onClick={() => setTab(k)}>{label}</button>
         ))}
       </div>
-      {tab !== 'setup' && <div class="battle-field"><FieldBar battle={battle} mut={mut} usage={usage} /></div>}
+      {tab !== 'setup' && !onBoard && <div class="battle-field"><FieldBar battle={battle} mut={mut} usage={usage} /></div>}
       <div class="battle-body" ref={bodyRef}>{visited.map(t => <div key={t} hidden={tab !== t}>{body(t)}</div>)}</div>
-      <div class="arena-turnbar" hidden={tab === 'setup' || tab === 'dmg'}><TurnBar {...props} /></div>
+      {!onBoard && <div class="arena-turnbar" hidden={tab === 'setup' || tab === 'dmg'}><TurnBar {...props} /></div>}
       {confirm && <Confirm title="対戦を削除" message="この対戦の記録を削除します。元に戻せません。" okLabel="削除する" danger
         onOk={async () => { await store.deleteBattle(battle.id); nav('#/battles'); }} onClose={() => setConfirm(false)} />}
     </div>

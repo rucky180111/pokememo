@@ -58,6 +58,8 @@ export function inferSpeeds(b, draft, opts = {}) {
     const scarfBranches = s.mega ? [false] : itemKnown ? [!oc.itemGone && ob.item === 'choicescarf'] : [false, true];
     if (!opts.residual && itemKnown && !oc.itemGone && ob.item === 'quickclaw') continue;
 
+    const priorScarfLikely = !!target.scarfLikely;
+    let warnChecked = false;
     let plain = target.speOk?.plain ?? ALL, scarf = target.speOk?.scarf ?? ALL;
     // 持ち物がなくなった (はたきおとす等): それまで「スカーフあり/なし」で分けていた候補を1本にまとめる
     if (oc.itemGone && target.speOk && !target.speOk.merged) {
@@ -96,8 +98,22 @@ export function inferSpeeds(b, draft, opts = {}) {
         }
         return out;
       };
-      plain = filt(plain, false);
-      scarf = filt(scarf, true);
+      const nextPlain = filt(plain, false), nextScarf = filt(scarf, true);
+      // 想定外の行動順の検出: このターンで最初に効いた比較だけを、絞り込み前の候補で判定する。
+      // opts.speWarns (配列) が渡されたときだけ {mon, kind} を積む。推定そのものの更新は従来どおり。
+      if (!warnChecked) {
+        warnChecked = true;
+        if (opts.speWarns) {
+          const canPlain = nextPlain.includes('1'), canScarf = nextScarf.includes('1');
+          const effFirst = oppFirst !== tr; // トリックルーム込みで「実質的に先手」を取ったか
+          if (effFirst && !canPlain && canScarf && !tr && !priorScarfLikely && ob.item !== 'choicescarf')
+            opts.speWarns.push({mon: oi, kind: 'scarf'});
+          else if (!canPlain && !canScarf)
+            opts.speWarns.push({mon: oi, kind: effFirst ? 'faster' : 'slower'});
+        }
+      }
+      plain = nextPlain;
+      scarf = nextScarf;
       used = true;
     }
     if (!used) continue;

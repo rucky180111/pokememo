@@ -7,7 +7,7 @@ import {dex, speciesName, itemName, abilityName, moveName, statsOf, isConsumable
 import {WEATHERS, TERRAINS, STATUSES, BOOST_KEYS, currentSpecies} from '../engine/calc.js';
 import {megaTarget, buildOf, condOf, other, PIVOT_MOVES} from '../engine/battle.js';
 import {RECOIL, HALF_RECOIL, DRAIN, SELF_FX_JA, FORCE_MOVES} from '../engine/flow.js';
-import {addEvent, openTurn, actLine, canReplay, editAct, deleteActs, reopenLastTurn, dispOf} from '../engine/flow.js';
+import {addEvent, openTurn, actLine, canReplay, convertLegacyBattle, editAct, deleteActs, moveAct, setTurnNoOrder, reopenLastTurn, dispOf} from '../engine/flow.js';
 import {Picker, Sheet, Seg, Toggle, Sprite, cx} from './common.jsx';
 
 const SIDE_JA = {me: '自分', opp: '相手'};
@@ -70,6 +70,18 @@ export function BattleLog({battle, ctx, mut, usage, toast, notes}) {
     if (removed) { setSelection({version: '', keys: []}); setSelecting(false); toast(`${selected.length}件のログを削除しました`); }
     else toast('ログが更新されています。選び直してください');
   };
+  const move = (ti, ai, delta) => {
+    let res = null;
+    mut(b => { res = moveAct(b, ti, ai, delta, usage); });
+    if (res?.ok) toast('順序を変更し、その後の盤面と推定を再計算しました');
+    else toast(res?.reason || '並び替えできませんでした');
+  };
+  const toggleNoOrder = (ti, v) => {
+    let ok = false;
+    mut(b => { ok = setTurnNoOrder(b, ti, v, usage); });
+    if (ok) toast(v ? '行動順が不明として、素早さの推定を再計算しました' : '行動順が分かったものとして、素早さの推定を再計算しました');
+    else toast('変更できませんでした');
+  };
   const tlRef = useRef(null);
   const nActs = battle.turns.reduce((a, t) => a + t.acts.length, 0);
   useEffect(() => { const el = tlRef.current; if (el) el.scrollTop = el.scrollHeight; }, [nActs, battle.turns.length]);
@@ -91,14 +103,24 @@ export function BattleLog({battle, ctx, mut, usage, toast, notes}) {
         {battle.turns.map((t, ti) => (
           <div class="tl-turn" key={t.n}>
             <div class="tl-n">— ターン {t.n}{t.open ? ' (入力中)' : ''}{t.incomplete && ' (未入力あり)'} —</div>
+            {!t.open && (() => { const noOrder = !!(t.noOrder || t.end?.noOrder); return editable ? (
+              <div class="tl-noorder"><Toggle small on={noOrder} onChange={v => toggleNoOrder(ti, v)}>行動順が不明</Toggle>{noOrder && <small class="muted">素早さの推定に使いません</small>}</div>
+            ) : noOrder ? <div class="tl-noorder"><span class="tag">行動順不明</span></div> : null; })()}
             {selecting && t.acts.length > 0 && <button class="btn ghost sm log-turn-select" aria-pressed={t.acts.every((_, ai) => selected.includes(`${ti}:${ai}`))} onClick={() => toggle(t.acts.map((_, ai) => `${ti}:${ai}`))}>このターンを選択</button>}
             {logGroups(battle, t).map((group, gi) => <div class={cx('tl-group', group.side)} key={gi}>
               <span class="tl-avatar">{group.species ? <Sprite id={group.species} size={38} /> : <span aria-label="場">◈</span>}<small>{SIDE_JA[group.side] || '場'}</small></span>
-              <div class="tl-bubble">{group.actions.map(({a, ai, kind, text, effects}) => <button class={cx('tl-act', a.side, a.type === 'event' && 'ev', a.kind === 'residual' && 'res', selecting && 'selectable', selecting && selected.includes(`${ti}:${ai}`) && 'selected')} aria-pressed={selecting ? selected.includes(`${ti}:${ai}`) : undefined} disabled={!editable} onClick={() => selecting ? toggle([`${ti}:${ai}`]) : setEdit({ti, ai})}>
-                {selecting && <span class="log-check" aria-hidden="true">{selected.includes(`${ti}:${ai}`) ? '☑' : '☐'}</span>}
-                <span class="log-kind">{kind}</span><span class="tl-body">{text}</span>
-                {effects.map(e => <span class="tl-effect"><span class="log-kind">{e.kind}</span><span>{e.text}</span></span>)}
-              </button>)}</div>
+              <div class="tl-bubble">{group.actions.map(({a, ai, kind, text, effects}) => {
+                const actBtn = <button class={cx('tl-act', a.side, a.type === 'event' && 'ev', a.kind === 'residual' && 'res', selecting && 'selectable', selecting && selected.includes(`${ti}:${ai}`) && 'selected')} aria-pressed={selecting ? selected.includes(`${ti}:${ai}`) : undefined} disabled={!editable} onClick={() => selecting ? toggle([`${ti}:${ai}`]) : setEdit({ti, ai})}>
+                  {selecting && <span class="log-check" aria-hidden="true">{selected.includes(`${ti}:${ai}`) ? '☑' : '☐'}</span>}
+                  <span class="log-kind">{kind}</span><span class="tl-body">{text}</span>
+                  {effects.map(e => <span class="tl-effect"><span class="log-kind">{e.kind}</span><span>{e.text}</span></span>)}
+                </button>;
+                if (!editable || selecting || a.type === 'event' || t.acts.length < 2) return actBtn;
+                return <div class="tl-act-row">{actBtn}<span class="tl-move">
+                  <button aria-label="この記録を前へ動かす" title="前へ動かす" disabled={ai === 0} onClick={() => move(ti, ai, -1)}>↑</button>
+                  <button aria-label="この記録を後へ動かす" title="後へ動かす" disabled={ai === t.acts.length - 1} onClick={() => move(ti, ai, 1)}>↓</button>
+                </span></div>;
+              })}</div>
             </div>)}
             {remainingTurnEffects(t).map(e => <div class="tl-system"><span class="log-kind">{e.kind}</span><span>{e.text}</span></div>)}
             {!selecting && !t.open && ti === battle.turns.length - 1 && editable && (
@@ -107,7 +129,15 @@ export function BattleLog({battle, ctx, mut, usage, toast, notes}) {
             {notes && <input class="input log-note" placeholder="このターンのメモ" value={t.note || ''} onChange={e => mut(b => { b.turns[ti].note = e.currentTarget.value; })} />}
           </div>
         ))}
-        {!editable && battle.turns.length > 0 && <p class="hint">この対戦は以前の形式で記録されているため、過去の記録は修正できません。</p>}
+        {!editable && battle.turns.length > 0 && <div class="hint">この対戦は以前の形式で記録されているため、過去の記録は修正できません。
+          <button class="btn ghost sm" onClick={() => {
+            let res = null;
+            mut(b => { res = convertLegacyBattle(b, usage); });
+            if (res?.converted) toast('現在の形式に変換しました。過去の記録を修正できるようになりました');
+            else toast(res?.reason || '変換できませんでした');
+          }}>現在の形式への変換を試す</button>
+          <small class="muted">変換は、記録から再計算した結果が今の盤面と一致する場合だけ行われます。一致しなければ対戦は変更されません。</small>
+        </div>}
       </div>
       {edit && <EditSheet battle={battle} ctx={ctx} mut={mut} usage={usage} toast={toast} {...edit} onClose={() => setEdit(null)} />}
     </div>

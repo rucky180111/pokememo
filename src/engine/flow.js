@@ -113,13 +113,16 @@ export function endTurn(b, usage, opts = {}) {
   if (!t) return [];
   const log = [];
   const res = boardContext(b, usage).strictAbility;
+  delete t.speWarn; // 推定し直すたびに付け替える (順序不明・未完了などで推定しないターンは警告なし)
   if (!opts.noOrder && !opts.incomplete && !t.noOrder && t.before && t.acts.filter(a => a.type === 'move').length >= 2) {
     try {
       const sim = clone(b);
       sim.state = clone(t.before.state); sim.pick = clone(t.before.pick);
       sim.opp.forEach((o, i) => { if (t.before.opp[i]) { o.item = o.item || ''; } });
       const before = sim.opp.map(o => JSON.stringify(o.speOk || null));
-      log.push(...inferSpeeds(sim, {acts: t.acts}, {resolveAbility: res}));
+      const speWarns = [];
+      log.push(...inferSpeeds(sim, {acts: t.acts}, {resolveAbility: res, speWarns}));
+      if (speWarns.length) t.speWarn = speWarns;
       sim.opp.forEach((o, i) => { if (JSON.stringify(o.speOk || null) !== before[i] && b.opp[i]) { b.opp[i].speOk = o.speOk; b.opp[i].scarfLikely = o.scarfLikely; } });
     } catch { /* 絞り込めなくても記録は続ける */ }
   }
@@ -857,6 +860,141 @@ export function canReplay(b) {
   return b.turns.every(t => t.acts.every(a => a.in || a.type !== 'event'));
 }
 
+// ---- 旧形式 (入力の控えが付く前の版で記録した対戦) の再生可能化 ----
+// 旧形式の出来事は入力の控えを持たず、種類ごとの値 (持ち物・HP・状態など) は
+// 表示文 (text) の中にしか残っていない。表示文は addEvent が決まった形で作り、
+// 持ち物・特性の日本語名は図鑑内で一意なので、復元できるものは逆引きで組み立てる。
+// 復元できない出来事が1つでもあれば変換しない (呼び出し側が理由を返す)。
+let jaMaps = null;
+function jaNameMaps() {
+  if (jaMaps) return jaMaps;
+  const rev = obj => { const m = new Map(); for (const [k, v] of Object.entries(obj)) if (v && !m.has(v)) m.set(v, k); return m; };
+  const byJa = (data, nameFn) => { const m = new Map(); for (const id of Object.keys(data)) { const j = nameFn(id); if (j && !m.has(j)) m.set(j, id); } return m; };
+  jaMaps = {
+    item: byJa(dex.items, itemName),
+    ability: byJa(dex.abilities, abilityName),
+    status: rev(STATUS_JA), stat: rev(STAT_JA), flag: rev(FLAG_JA),
+    weather: rev(WEATHER_JA), terrain: rev(TERRAIN_JA),
+  };
+  return jaMaps;
+}
+
+function legacyEventInput(a) {
+  const M = jaNameMaps();
+  const base = {side: a.side, mon: a.mon, kind: a.kind};
+  const text = a.text || '';
+  switch (a.kind) {
+    case 'faint':
+      return text === 'ひんし' ? base : null;
+    case 'hp': {
+      const m = text.match(/^HP → (-?[\d.]+)%(?: \((.+)\))?$/);
+      return m ? {...base, hpAfter: Number(m[1]), ...(m[2] ? {note: m[2]} : {})} : null;
+    }
+    case 'status': {
+      const status = M.status.get(text);
+      return status != null ? {...base, status} : null;
+    }
+    case 'boost': {
+      const m = text.match(/^(.+?) ([+-]\d+) \(→[+-]?\d+\)$/);
+      const stat = m && M.stat.get(m[1]);
+      return stat ? {...base, stat, delta: Number(m[2])} : null;
+    }
+    case 'boosts': {
+      // 集約形式 (本来は控えが必ず付くので旧形式には現れないが、単体対象なら表示文から戻せる)
+      if (a.side == null || a.mon == null || text.includes(' / ')) return null;
+      const body = text.slice(text.indexOf(': ') + 2);
+      const set = {};
+      for (const m of body.matchAll(/(.+?) [+-]\d+ \(→([+-]?\d+)\)/g)) {
+        const stat = M.stat.get(m[1]);
+        if (!stat) return null;
+        set[stat] = Number(m[2]);
+      }
+      return Object.keys(set).length ? {...base, changes: [{side: a.side, mon: a.mon, set}]} : null;
+    }
+    case 'item': {
+      const m = text.match(/^(.*?) (発動・消費|判明)(?: → HP (-?[\d.]+)%)?$/);
+      if (!m) return null;
+      // 持ち物が特定できなかった記録は表示が「持ち物」になる。その場合は何も確定させない出来事として復元する
+      const item = m[1] === '持ち物' ? null : M.item.get(m[1]);
+      if (item === undefined) return null;
+      return {...base, item, consumed: m[2] === '発動・消費', ...(m[3] != null ? {hpAfter: Number(m[3])} : {})};
+    }
+    case 'ability': {
+      if (text === '特性を不明に戻す') return {...base, ability: ''};
+      const m = text.match(/^特性 (.+?) (判明|発動)$/);
+      const ability = m && M.ability.get(m[1]);
+      return ability ? {...base, ability, ...(m[2] === '発動' ? {activate: true} : {})} : null;
+    }
+    case 'mega':
+      return text === 'メガシンカ' ? {...base, forme: null} : null;
+    case 'field': {
+      if (text === '天候が元に戻った') return {...base, key: 'weather', value: ''};
+      if (text === 'フィールドが消えた') return {...base, key: 'terrain', value: ''};
+      let m = text.match(/^天候: (.+)$/);
+      if (m) { const v = M.weather.get(m[1]); return v ? {...base, key: 'weather', value: v} : null; }
+      if (M.terrain.has(text)) return {...base, key: 'terrain', value: M.terrain.get(text)};
+      m = text.match(/^(.+?) (発動|終了)$/);
+      const key = m && M.flag.get(m[1]);
+      // 場のフラグとして扱うのはトリックルーム・じゅうりょくのみ (壁などは side 側)
+      return (key === 'trickRoom' || key === 'gravity') ? {...base, key, value: m[2] === '発動'} : null;
+    }
+    case 'side': {
+      const m = text.match(/^(.+?)( 終了)?$/);
+      const key = m && M.flag.get(m[1]);
+      if (!key || key === 'trickRoom' || key === 'gravity') return null;
+      return {...base, key, value: !m[2]};
+    }
+    case 'spikes': {
+      const m = text.match(/^まきびし (\d+)層$/);
+      return m ? {...base, value: Number(m[1])} : null;
+    }
+    default:
+      // residual / hazard / send / boosts など、表示文だけでは値を復元できない種類は変換対象にしない
+      return null;
+  }
+}
+
+// 変換の検証に使う「最終盤面」の写し。推定 (statOk/speOk など) は再生で作り直すものなので含めない。
+function legacyBoardSnapshot(b) {
+  const sort = v => Array.isArray(v) ? v.map(sort) : (v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sort(v[k])])) : v);
+  return JSON.stringify(sort({
+    state: b.state, pick: b.pick, result: b.result ?? null, my: b.my,
+    opp: b.opp.map(o => ({species: o.species, item: o.item || '', ability: o.ability || '', moves: o.moves || []})),
+  }));
+}
+
+/**
+ * 旧形式の対戦を、現行形式と同じく「過去を直すと以降が再計算される」状態へ変換する。
+ * 手順: 不足している入力の控えを復元 → 写しで再生 → 最終盤面が変換前と一致するか検証 →
+ * 一致したときだけ本体へ控えを付け、正式に再生する。一致しない・復元できない場合は
+ * 本体を一切変更せず、理由を返す。既に修正できる対戦には何もしない。
+ * 戻り値: {ok, converted, reason?}
+ */
+export function convertLegacyBattle(b, usage) {
+  if (canReplay(b)) return {ok: true, converted: false};
+  if (!b.turns?.length) return {ok: false, converted: false, reason: '記録がありません'};
+  const start = b.start || b.turns[0]?.before;
+  if (!start) return {ok: false, converted: false, reason: '対戦開始時の盤面が残っていないため、変換できません'};
+  const fills = [];
+  for (const t of b.turns) for (const a of t.acts) {
+    if (a.in) continue;
+    const inp = a.type === 'event' ? legacyEventInput(a) : legacyInput(a);
+    if (!inp) return {ok: false, converted: false, reason: `「${a.text || actLine(b, a)}」の記録は内容を復元できないため、変換できません`};
+    fills.push([a, inp]);
+  }
+  const before = legacyBoardSnapshot(b);
+  const c = clone(b);
+  if (!c.start) c.start = clone(start);
+  let fi = 0;
+  for (const t of c.turns) for (const a of t.acts) if (!a.in) a.in = inputCopy(fills[fi++][1]);
+  if (fi !== fills.length || !replay(c, usage)) return {ok: false, converted: false, reason: '再計算できませんでした'};
+  if (legacyBoardSnapshot(c) !== before) return {ok: false, converted: false, reason: '再計算した結果が現在の盤面と一致しないため、変換しませんでした'};
+  for (const [a, inp] of fills) a.in = inputCopy(inp);
+  if (!b.start) b.start = clone(start);
+  replay(b, usage);
+  return {ok: true, converted: true};
+}
+
 // ログから判明した情報を、そのログを消した後に手入力情報として復活させない。
 function revealsFrom(a) {
   const input=a.in || {}, out=[];
@@ -994,6 +1132,45 @@ export function editAct(b, ti, ai, input, usage) {
   return replay(b, usage, {fromActs, fromTurn: ti, checkpoint: (was.in?.retroItem || was.in?.retroAbility) ? undefined : t.before, forget: revealsFrom(was)});
 }
 
+/**
+ * 同じターン内の行動を1つ隣へ動かす (delta: -1 で前へ、+1 で後へ)。入れ替えたら replay で再計算する。
+ * 戻り値: {ok: true} / {ok: false, reason}。順序に依存する補正が付いた記録は壊さないよう拒否する:
+ * - 出来事 (event) の記録は、行動との前後関係が意味を持つため対象外
+ * - 終了後HPから逆算した補正 (endCorrection) が付いた行動は、補正の前提が崩れるため対象外
+ * - ターン終了時のHP観測 (t.end.hpFacts) があるターンは、観測の並びが推定に効くためターンごと対象外
+ */
+export function moveAct(b, ti, ai, delta, usage) {
+  if (!canReplay(b)) return {ok: false, reason: 'この対戦は以前の形式で記録されているため、並び替えできません'};
+  const t = b.turns[ti];
+  if (!t || !Number.isInteger(ai) || !t.acts[ai] || ![ -1, 1].includes(delta)) return {ok: false, reason: '対象の記録が見つかりません'};
+  const aj = ai + delta;
+  if (!t.acts[aj]) return {ok: false, reason: 'これ以上動かせません'};
+  const a = t.acts[ai], c = t.acts[aj];
+  if (a.type === 'event' || c.type === 'event') return {ok: false, reason: '出来事の記録とは並び替えできません'};
+  if (a.endCorrection || c.endCorrection) return {ok: false, reason: 'ターン終了後のHP補正が付いた記録は並び替えできません'};
+  if (t.end?.hpFacts?.length) return {ok: false, reason: 'ターン終了時のHP観測があるため、このターンは並び替えできません'};
+  [t.acts[ai], t.acts[aj]] = [c, a];
+  const checkpoint = (a.in?.retroItem || a.in?.retroAbility || c.in?.retroItem || c.in?.retroAbility) ? undefined : t.before;
+  if (!replay(b, usage, {fromTurn: ti, checkpoint})) {
+    [t.acts[ai], t.acts[aj]] = [a, c];
+    return {ok: false, reason: '再計算できませんでした'};
+  }
+  return {ok: true};
+}
+
+/**
+ * ターンの「行動順が不明」(noOrder) を付け外しする。保存形式は既存の t.noOrder / t.end.noOrder と同じ。
+ * 終了済みターンは replay で入れ直し、素早さ推定 (speOk) を再計算する。入力中ターンは印だけ付ける。
+ */
+export function setTurnNoOrder(b, ti, value, usage) {
+  const t = b.turns[ti];
+  if (!t || !canReplay(b)) return false;
+  if (value) { t.noOrder = true; if (t.end) t.end.noOrder = true; }
+  else { delete t.noOrder; if (t.end) t.end.noOrder = false; }
+  if (t.open) { b.updatedAt = Date.now(); return true; }
+  return replay(b, usage, {fromTurn: ti, checkpoint: t.before});
+}
+
 /** 後から確認した状態異常を、指定した行動の前後に記録して再計算する。 */
 export function recordStatusAt(b, {side, mon, status}, at, usage) {
   if (!['me','opp'].includes(side) || !Number.isInteger(mon) || !condOf(b,side,mon) || !Object.hasOwn(STATUS_JA,status)) return false;
@@ -1113,7 +1290,7 @@ export function reopenLastTurn(b, usage) {
     b.state=clone(snap.state); b.pick=clone(snap.pick); b.opp=clone(snap.opp); b.result=snap.result;
     t.acts=clone(snap.acts); t.auto=clone(snap.auto || []);
     for (const key of ['noOrder','incomplete']) { if (snap[key] == null) delete t[key]; else t[key]=snap[key]; }
-    t.open=true; delete t.end; delete t.undoEnd; b.updatedAt=Date.now(); b.undoRevision=(b.undoRevision||0)+1;
+    t.open=true; delete t.end; delete t.undoEnd; delete t.speWarn; b.updatedAt=Date.now(); b.undoRevision=(b.undoRevision||0)+1;
     return true;
   }
   if (!canReplay(b)) return false;
@@ -1124,7 +1301,7 @@ export function reopenLastTurn(b, usage) {
     delete a.endCorrection;
   }
   t.open=true; t.auto=[];
-  delete t.end; delete t.undoEnd; delete t.incomplete;
+  delete t.end; delete t.undoEnd; delete t.incomplete; delete t.speWarn;
   const ok=replay(b,usage,{fromTurn:ti,checkpoint:t.before,forget:[...generated].flatMap(revealsFrom)});
   if(ok) b.undoRevision=(b.undoRevision||0)+1;
   return ok;

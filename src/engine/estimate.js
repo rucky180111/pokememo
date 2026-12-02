@@ -157,6 +157,47 @@ export function fitBuild(opp, build, speciesId) {
   return {...build,sp:best.sp,nature:best.nature};
 }
 
+const CHIP_LABEL = {atk: 'A', spa: 'C', def: 'B', spd: 'D', spe: 'S'};
+
+/**
+ * 推定の「結論」を短いチップ文にする (技を選ぶ画面で対面相手に出す用)。
+ * estimateStats の範囲から、候補が十分に絞れた能力だけを言葉にする。絞れていない能力は出さない。
+ * 文言の決め方 (上から順に最初に当たったもの):
+ * - 性格上昇 (+1.1倍) かつ Pt32 で固定 → 「A特化確定」 (素早さは「最速確定」)
+ * - 性格上昇で固定し Pt が最低でも半分 (16) 以上 → 「A特化濃厚」 (素早さは「最速濃厚」)
+ * - Pt0 で固定 → 「A無振り確定」
+ * - Pt32 で固定 (性格は未確定) → 「A全振り確定」
+ * - Pt が1点に固定 → 「A Pt{n}確定」
+ * - Pt が最低でも半分 (16) 以上 → 「A厚め」 (HP は「H振り濃厚」、Pt32 固定は「H全振り確定」)
+ * - 行動順からスカーフでないと説明がつかない (scarfLikely) → 「スカーフ濃厚」
+ * 戻り値: [{key, text}] (key は能力キー、スカーフは 'scarf')
+ */
+export function inferenceChips(opp, speciesId) {
+  if (!opp || (!opp.statOk && !opp.speOk && !opp.scarfLikely)) return [];
+  if (!dex.species[speciesId]) return [];
+  const {rows} = estimateStats(opp, speciesId);
+  const out = [];
+  for (const r of rows) {
+    if (!r.known) continue;
+    if (r.key === 'hp') {
+      if (r.spLo === 32) out.push({key: 'hp', text: 'H全振り確定'});
+      else if (r.spHi === 0) out.push({key: 'hp', text: 'H無振り確定'});
+      else if (r.spLo === r.spHi) out.push({key: 'hp', text: `H Pt${r.spLo}確定`});
+      else if (r.spLo >= 16) out.push({key: 'hp', text: 'H振り濃厚'});
+      continue;
+    }
+    const l = CHIP_LABEL[r.key];
+    if (r.modLo === 1.1 && r.spLo === 32) out.push({key: r.key, text: r.key === 'spe' ? '最速確定' : `${l}特化確定`});
+    else if (r.modLo === 1.1 && r.spLo >= 16) out.push({key: r.key, text: r.key === 'spe' ? '最速濃厚' : `${l}特化濃厚`});
+    else if (r.spHi === 0) out.push({key: r.key, text: `${l}無振り確定`});
+    else if (r.spLo === 32) out.push({key: r.key, text: `${l}全振り確定`});
+    else if (r.spLo === r.spHi) out.push({key: r.key, text: `${l} Pt${r.spLo}確定`});
+    else if (r.spLo >= 16) out.push({key: r.key, text: `${l}厚め`});
+  }
+  if (opp.scarfLikely) out.push({key: 'scarf', text: 'スカーフ濃厚'});
+  return out;
+}
+
 /** 観測を満たし、H+B / H+Dの消費Ptが最少になる配分例。
  * 同点は全能力の消費Pt、耐久の性格補正数の順で選ぶ。確定配分ではない。
  */
