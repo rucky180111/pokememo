@@ -37,8 +37,11 @@ try {
     check(await mine.getByRole('button', {name:'まもられた', exact:true}).isVisible(), true, 'まもられたも結果欄に並ぶ');
     check(await hp.inputValue(), '', '技を選ぶと空欄のHP入力がすぐ開く');
     check(await mine.getByRole('button', {name:'記録', exact:true}).isEnabled(), true, 'HP空欄でも未確認として記録できる');
-    check(await mine.locator('.mp-table').isVisible(), true, '入力中も能力表が常時見える');
-    check(await mine.getByRole('button', {name:'こうげきを1段階上げる', exact:true}).isVisible(), true, 'ランク操作が常時見える');
+    check(await mine.locator('.mp-table').isVisible(), false, '入力中は技・ダメ計タブが開きステータスは畳まれる');
+    check(await mine.getByRole('tab', {name:'ステータス', exact:true}).isVisible(), true, 'ステータスのタブは常時見える');
+    await mine.getByRole('tab', {name:'ステータス', exact:true}).click();
+    check(await mine.locator('.mp-table').isVisible(), true, 'タブを押すとステータスが開く');
+    check(await mine.getByRole('button', {name:'こうげきを1段階上げる', exact:true}).isVisible(), true, 'ランク操作が能力表の中に見える');
     await mine.getByRole('button', {name:'こうげきを1段階上げる', exact:true}).click();
     check((await state()).state.mons.me[0].boosts.atk, 1, 'ランクを1操作で反映');
     await page.getByRole('button', {name:'1つ戻す', exact:true}).click();
@@ -47,6 +50,7 @@ try {
     await mine.getByRole('button', {name:'こうげきを1段階下げる', exact:true}).click();
     check((await state()).turns.length, 0, '能力を上げて戻せば余分なログが消える');
     await mine.getByRole('button', {name:'こうげきを1段階上げる', exact:true}).click();
+    await opp.getByRole('tab', {name:'ステータス', exact:true}).click();
     await opp.getByRole('button', {name:'ぼうぎょを1段階下げる', exact:true}).click();
     await page.getByRole('tab', {name:'ログ', exact:true}).click();
     check(await page.locator('.tl-act.ev').count(), 1, '両者の連続した能力変更もログは1件');
@@ -57,13 +61,14 @@ try {
     check((await state()).state.mons.opp[0].boosts.def, 0, 'ログ画面からまとめた相手の変更を戻す');
     await page.getByRole('tab', {name:'盤面', exact:true}).click();
     check(await hp.inputValue(), '', 'ログの確認・取消後も入力中の技を保持');
+    await mine.getByRole('tab', {name:'技・ダメ計', exact:true}).click();
     const moves = await mine.locator('.pl-moves .pl-mv').evaluateAll(els => els.map(el => {const r = el.getBoundingClientRect();return {x:r.x,y:r.y};}));
     check(moves.every((r,i) => !i || (r.x === moves[0].x && r.y > moves[i-1].y)), true, '技4枠を縦に並べる');
     const moveBox = await mine.locator('.pl-moves').boundingBox();
     const actionBox = await mine.locator('.pl-action-column').boundingBox();
     check(actionBox.x >= moveBox.x + moveBox.width, true, '技の右側に行動記録欄を配置');
     check(await mine.locator('.pl-head .pl-bench').count(), 1, '交代アイコンは名前と同じヘッダー内');
-    check(await page.getByRole('tab').count(), 5, '機能のタブを1段に統合');
+    check(await page.locator('.battle > .tabs').getByRole('tab').count(), 5, '機能のタブを1段に統合');
     check(await page.locator('.arena-tabs').count(), 0, '重複した盤面切り替えをなくす');
     await hp.fill('0');
     check(await mine.getByRole('button', {name:'残りHPの調整を1減らす', exact:true}).isDisabled(), true, 'HPは0未満にしない');
@@ -83,7 +88,8 @@ try {
       check(Math.abs(boxes[0].y - boxes[1].y) < 2 && boxes[0].x < boxes[1].x, true, '自分と相手を横並びで確認できる');
       const record = await mine.locator('.pl-act .btnrow').boundingBox();
       const footer = await page.locator('.arena-turnbar').boundingBox();
-      check(record.y + record.height <= viewport.height - 54 && footer.x > boxes[1].x, true, 'iPad横ではHPの記録ボタンが画面内にあり、終了欄が右端');
+      const meBox = await mine.boundingBox(), oppBox = await opp.boundingBox();
+      check(record.y + record.height <= viewport.height - 54 && footer.x >= meBox.x + meBox.width - 2 && footer.x + footer.width <= oppBox.x + 2, true, 'iPad横ではHPの記録ボタンが画面内にあり、終了欄は中央のカラム');
     }
     {
       await page.getByRole('tab', {name:'ダメージ', exact:true}).click();
@@ -103,6 +109,7 @@ try {
     check(await hp.inputValue(), '40', '対戦と計算タブの切り替えでHPを保持');
     await mine.getByRole('button', {name:'記録', exact:true}).click();
     check((await state()).state.mons.opp[0].hp, 40, '中間の確定操作なしでHPを保存');
+    await opp.getByRole('tab', {name:'技・ダメ計', exact:true}).click();
     const suggestion = opp.locator('.pl-suggestions button').first();
     await suggestion.click();
     check(await opp.getByLabel('残りHP', {exact:true}).inputValue(), '', '未判明技の候補から直接入力');
@@ -130,11 +137,19 @@ try {
     await mine.locator('.pl-mv', {hasText:'じしん'}).click();
     check(await hp.inputValue(), '', '次のターンに古いHP入力が残らない');
     await mine.getByRole('button', {name:'取消', exact:true}).click();
-    check(await mine.locator('.mp-table').isVisible(), true, '能力表は折りたたまず常時表示');
+    await mine.getByRole('tab', {name:'ステータス', exact:true}).click();
+    check(await mine.locator('.mp-table').isVisible(), true, 'ステータスタブはいつでも開ける');
     check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, '横にはみ出さない');
     await page.getByRole('button', {name:'相手の盤面へ', exact:true}).click();
     await page.waitForFunction(() => { const r = document.querySelector('.pl.opp').getBoundingClientRect(); return r.top >= 0 && r.top < 250; });
-    check(await opp.locator('.mp-table').isVisible(), true, '下部の相手ボタンで盤面へ直接移動');
+    await opp.getByRole('tab', {name:'ステータス', exact:true}).click();
+    check(await opp.locator('.mp-table').isVisible(), true, '下部の相手ボタンで盤面へ直接移動しステータスタブを開ける');
+    await opp.getByRole('tab', {name:'傾向', exact:true}).click();
+    check(await opp.locator('.pl-trend').isVisible(), true, '傾向タブを開ける');
+    check((await opp.locator('.pl-trend').innerText()).includes('まだ記録がありません'), true, '傾向タブ: 過去の対戦記録がなければそう表示する');
+    check(await opp.locator('.mp-table').isVisible(), false, '傾向タブを開くとステータスは畳まれる');
+    await opp.getByRole('tab', {name:'技・ダメ計', exact:true}).click();
+    check(await opp.locator('.pl-trend').isVisible(), false, '技・ダメ計タブに戻ると傾向は畳まれる');
     check(errors, [], 'ブラウザ例外なし');
     await context.close();
   }
@@ -263,6 +278,238 @@ try {
     check(await mine.locator('.pl-act.move').count(), 0, 'ターンが違う古い下書きは復元されない');
     check(await draft(), null, '前提が変わった下書きは破棄される');
     check(errors, [], '下書きの復元まわりでブラウザ例外なし');
+    await context.close();
+  }
+  // 技選択時のダメージ予測は最小・最大の2行だけ。相手の控えアイコンを押すと
+  // 相手パネルがプレビューに切り替わり、予測もそのポケモンへのものになる (記録対象は変わらない)。
+  {
+    const context = await browser.newContext({viewport:{width:390, height:844}});
+    await routeSprites(context);
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto(url);
+    await page.waitForSelector('.bottomnav');
+    const team = newTeam();
+    team.mons = [{...newBuild('garchomp'), moves:['earthquake', 'swordsdance']}];
+    const b = newBattle({team});
+    b.opp = [newOpp('tyranitar'), newOpp('lucario'), newOpp('gengar')];
+    normalizeBattle(b);
+    b.pick.me = [0];
+    b.pick.opp = [0, 1, 2];
+    sendOut(b, 'me', 0, 0);
+    sendOut(b, 'opp', 0, 0);
+    b.state.mons.opp[1].hp = 25; // 控えのルカリオは残り25%
+    await page.evaluate(async b => { await window.__pokememo.store.saveBattle(b); }, b);
+    await page.goto(`${url}#/battle/${b.id}`);
+    const mine = page.locator('.pl.me'), opp = page.locator('.pl.opp');
+    const state = () => page.evaluate(id => window.__pokememo.store.battle(id), b.id);
+    await mine.locator('.pl-mv', {hasText:'じしん'}).click();
+    check(await mine.locator('.pa-team').count(), 0, '相手全員へのダメージ一覧は出ない');
+    check(await mine.locator('.pa-def').count(), 0, '予測する相手の切り替えチップは出ない (プレビューに統一)');
+    check(await mine.locator('.pa-row').count(), 2, '予測は最小と最大の2行だけ');
+    check((await mine.locator('.pa-row').nth(0).innerText()).includes('耐久全振り'), true, '予測の1行目は耐久全振り (最小)');
+    check((await mine.locator('.pa-row').nth(1).innerText()).includes('耐久無振り'), true, '予測の2行目は耐久無振り (最大)');
+    const rowsBefore = await mine.locator('.pa-rows').innerText();
+    await opp.locator('.pl-bmon[title="ルカリオ"]').click();
+    check(await opp.locator('.pl-preview').count(), 1, '控えアイコンで相手パネルがプレビューになる');
+    check((await opp.locator('.pl-preview').innerText()).includes('プレビュー中'), true, 'プレビュー中と明示される');
+    check((await opp.locator('.pl-name').innerText()).includes('ルカリオ'), true, 'プレビューではルカリオが表示される');
+    check(await opp.getByRole('button', {name:'交代確定', exact:true}).count(), 0, '自分の技の入力中は交代確定を出さない (見るだけ)');
+    check((await mine.locator('.pa-rows').innerText()) !== rowsBefore, true, '予測の数値がプレビュー中の相手のものに切り替わる');
+    check((await mine.locator('.pa-prediction-title').innerText()).includes('0%'), true, '残り25%のルカリオは倒せる予測になる');
+    check((await mine.locator('.pa-preview-note').innerText()).includes('記録の対象はバンギラスのまま'), true, '記録対象は場の相手のまま と分かる');
+    check((await state()).state.sides.opp.active[0], 0, 'プレビューだけでは場は変わらない');
+    await opp.getByRole('button', {name:'もどす', exact:true}).click();
+    check(await opp.locator('.pl-preview').count(), 0, 'もどすとプレビューが閉じる');
+    check((await opp.locator('.pl-name').innerText()).includes('バンギラス'), true, 'もどすと場の相手の表示に戻る');
+    check(await mine.locator('.pa-rows').innerText(), rowsBefore, '予測も場の相手へのものに戻る');
+    await mine.getByRole('button', {name:'取消', exact:true}).click();
+    await mine.locator('.pl-mv', {hasText:'つるぎのまい'}).click();
+    check(await mine.locator('.pa-predictions').count(), 0, '変化技では予測は出ない');
+    check(errors, [], '予測2行化とプレビューでブラウザ例外なし');
+    await context.close();
+  }
+  // 交代はプレビュー→確定の流れに統一: アイコンでプレビューし、確定でのみ記録される。
+  {
+    const context = await browser.newContext({viewport:{width:390, height:844}});
+    await routeSprites(context);
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto(url);
+    await page.waitForSelector('.bottomnav');
+    const team = newTeam();
+    team.mons = [{...newBuild('garchomp'), moves:['earthquake']}, {...newBuild('rotomwash'), moves:['voltswitch', 'hydropump']}];
+    const b = newBattle({team});
+    b.opp = [newOpp('tyranitar'), newOpp('lucario')];
+    normalizeBattle(b);
+    b.pick.me = [0, 1];
+    b.pick.opp = [0, 1];
+    sendOut(b, 'me', 0, 0);
+    sendOut(b, 'opp', 0, 0);
+    await page.evaluate(async b => { await window.__pokememo.store.saveBattle(b); }, b);
+    await page.goto(`${url}#/battle/${b.id}`);
+    const mine = page.locator('.pl.me');
+    const state = () => page.evaluate(id => window.__pokememo.store.battle(id), b.id);
+    await mine.locator('.pl-bmon[title="ウォッシュロトム"]').click();
+    check(await mine.locator('.pl-preview').count(), 1, '自分の控えアイコンでプレビューが開く');
+    check((await mine.locator('.pl-name').innerText()).includes('ウォッシュロトム'), true, 'プレビューでロトムが表示される');
+    check(await mine.getByRole('button', {name:'交代確定', exact:true}).count(), 1, '交代できる状態では交代確定が出る');
+    let saved = await state();
+    check(saved.state.sides.me.active[0], 0, 'プレビューだけでは場は変わらない');
+    check(saved.turns.flatMap(t => t.acts).filter(a => a.type === 'switch').length, 0, 'プレビューだけでは交代は記録されない');
+    await mine.getByRole('button', {name:'もどす', exact:true}).click();
+    check(await mine.locator('.pl-preview').count(), 0, 'もどすとプレビューが閉じる');
+    saved = await state();
+    check(saved.state.sides.me.active[0], 0, 'もどしても場は変わらない');
+    check(saved.turns.flatMap(t => t.acts).filter(a => a.type === 'switch').length, 0, 'もどしても交代は記録されない');
+    await mine.locator('.pl-bmon[title="ウォッシュロトム"]').click();
+    await mine.getByRole('button', {name:'交代確定', exact:true}).click();
+    saved = await state();
+    check(saved.state.sides.me.active[0], 1, '交代確定でロトムが場に出る');
+    check(saved.turns.flatMap(t => t.acts).some(a => a.type === 'switch' && a.to === 1), true, '交代が行動として記録される');
+    check(await mine.locator('.pl-preview').count(), 0, '確定するとプレビューは閉じる');
+    check(errors, [], '交代プレビューでブラウザ例外なし');
+    await context.close();
+  }
+  // 交代技 (ボルトチェンジ) の交代先も盤面のアイコンで選べる。記録するまで交代は確定しない。
+  {
+    const context = await browser.newContext({viewport:{width:390, height:844}});
+    await routeSprites(context);
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto(url);
+    await page.waitForSelector('.bottomnav');
+    const team = newTeam();
+    team.mons = [{...newBuild('rotomwash'), moves:['voltswitch', 'hydropump']}, {...newBuild('garchomp'), moves:['earthquake']}];
+    const b = newBattle({team});
+    b.opp = [newOpp('tyranitar'), newOpp('lucario')];
+    normalizeBattle(b);
+    b.pick.me = [0, 1];
+    b.pick.opp = [0, 1];
+    sendOut(b, 'me', 0, 0);
+    sendOut(b, 'opp', 0, 0);
+    await page.evaluate(async b => { await window.__pokememo.store.saveBattle(b); }, b);
+    await page.goto(`${url}#/battle/${b.id}`);
+    const mine = page.locator('.pl.me');
+    const state = () => page.evaluate(id => window.__pokememo.store.battle(id), b.id);
+    await mine.locator('.pl-mv', {hasText:'ボルトチェンジ'}).click();
+    check(await mine.locator('.pa-switch').count(), 1, '交代技では交代先の選択が出る');
+    await mine.locator('.pl-bmon[title="ガブリアス"]').click();
+    check((await mine.locator('.pa-switch-preview').innerText()).includes('ガブリアス'), true, '盤面のアイコンで交代先を選ぶとプレビューが出る');
+    check((await state()).state.sides.me.active[0], 0, '交代先を選んだだけでは場は変わらない');
+    await mine.getByLabel('残りHP', {exact:true}).fill('80');
+    await mine.getByRole('button', {name:'記録', exact:true}).click();
+    const saved = await state();
+    check(saved.state.sides.me.active[0], 1, '記録すると交代先のガブリアスが出る');
+    check(saved.state.mons.opp[0].hp, 80, 'ボルトチェンジのダメージも記録される');
+    check(errors, [], '交代技の交代先選びでブラウザ例外なし');
+    await context.close();
+  }
+  // 強制交代 (ドラゴンテール) で出てくる先も、相手パネルのアイコンで選べる。
+  {
+    const context = await browser.newContext({viewport:{width:390, height:844}});
+    await routeSprites(context);
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto(url);
+    await page.waitForSelector('.bottomnav');
+    const team = newTeam();
+    team.mons = [{...newBuild('garchomp'), moves:['dragontail', 'earthquake']}];
+    const b = newBattle({team});
+    b.opp = [newOpp('tyranitar'), newOpp('lucario')];
+    normalizeBattle(b);
+    b.pick.me = [0];
+    b.pick.opp = [0, 1];
+    sendOut(b, 'me', 0, 0);
+    sendOut(b, 'opp', 0, 0);
+    await page.evaluate(async b => { await window.__pokememo.store.saveBattle(b); }, b);
+    await page.goto(`${url}#/battle/${b.id}`);
+    const mine = page.locator('.pl.me'), opp = page.locator('.pl.opp');
+    const state = () => page.evaluate(id => window.__pokememo.store.battle(id), b.id);
+    await mine.locator('.pl-mv', {hasText:'ドラゴンテール'}).click();
+    check(await mine.locator('.pa-switch').count(), 1, '強制交代技では出てくる先の選択が出る');
+    await opp.locator('.pl-bmon[title="ルカリオ"]').click();
+    check((await mine.locator('.pa-switch-preview').innerText()).includes('ルカリオ'), true, '相手パネルのアイコンで出てくる先を選ぶとプレビューが出る');
+    check((await state()).state.sides.opp.active[0], 0, '出てくる先を選んだだけでは場は変わらない');
+    await mine.getByLabel('残りHP', {exact:true}).fill('50');
+    await mine.getByRole('button', {name:'記録', exact:true}).click();
+    const saved = await state();
+    check(saved.state.mons.opp[0].hp, 50, 'ドラゴンテールのダメージも記録される');
+    check(saved.state.sides.opp.active[0], 1, '記録すると選んだルカリオが出てくる');
+    check(errors, [], '強制交代の出てくる先選びでブラウザ例外なし');
+    await context.close();
+  }
+  // 型の推定チップ: ダメージを記録して推定が絞れたら、相手パネルに結論チップが出て、次のターンの技選択中も見える。
+  {
+    const context = await browser.newContext({viewport:{width:390, height:844}});
+    await routeSprites(context);
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto(url);
+    await page.waitForSelector('.bottomnav');
+    const team = newTeam();
+    team.mons = [{...newBuild('garchomp'), item:'leftovers', nature:'Adamant', sp:[0,32,0,0,0,0], moves:['earthquake']}];
+    const b = newBattle({team});
+    b.opp = [{...newOpp('tyranitar'), item:'leftovers', moves:['stoneedge']}];
+    normalizeBattle(b);
+    sendOut(b, 'me', 0, 0);
+    sendOut(b, 'opp', 0, 0);
+    await page.evaluate(async b => { await window.__pokememo.store.saveBattle(b); }, b);
+    await page.goto(`${url}#/battle/${b.id}`);
+    const mine = page.locator('.pl.me'), opp = page.locator('.pl.opp');
+    check(await opp.locator('.pl-infer').count(), 0, '推定が絞れる前は型チップを出さない');
+    await mine.locator('.pl-mv', {hasText:'じしん'}).click();
+    await mine.getByLabel('残りHP', {exact:true}).fill('36');
+    await mine.getByRole('button', {name:'記録', exact:true}).click();
+    const chipTexts = await opp.locator('.pl-infer .tag').allInnerTexts();
+    check(chipTexts.includes('H振り濃厚'), true, '硬い相手へのダメージから H振り濃厚 が出る');
+    check(chipTexts.includes('B特化濃厚'), true, '硬い相手へのダメージから B特化濃厚 が出る');
+    await opp.locator('.pl-mv', {hasText:'ストーンエッジ'}).click();
+    await opp.getByRole('button', {name:'記録', exact:true}).click();
+    await page.locator('.tb-end:visible').click();
+    await mine.locator('.pl-mv', {hasText:'じしん'}).click();
+    check(await mine.locator('.pl-act.move').count(), 1, '次のターンで技の入力が開く');
+    check(await opp.locator('.pl-infer').isVisible(), true, '技選択中も相手の型チップが見える');
+    check(errors, [], '型の推定チップでブラウザ例外なし');
+    await context.close();
+  }
+  // 想定外の先行: 推定では先行できない相手 (最速でも抜けないミロカロス) が先に動いたら、
+  // ターン終了後に相手パネルへ警告が出て、ターンにも記録される。
+  {
+    const context = await browser.newContext({viewport:{width:390, height:844}});
+    await routeSprites(context);
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto(url);
+    await page.waitForSelector('.bottomnav');
+    const team = newTeam();
+    team.mons = [{...newBuild('garchomp'), nature:'Jolly', sp:[0,0,0,0,0,32], moves:['earthquake']}];
+    const b = newBattle({team});
+    b.opp = [{...newOpp('milotic'), moves:['scald']}];
+    normalizeBattle(b);
+    sendOut(b, 'me', 0, 0);
+    sendOut(b, 'opp', 0, 0);
+    await page.evaluate(async b => { await window.__pokememo.store.saveBattle(b); }, b);
+    await page.goto(`${url}#/battle/${b.id}`);
+    const mine = page.locator('.pl.me'), opp = page.locator('.pl.opp');
+    const state = () => page.evaluate(id => window.__pokememo.store.battle(id), b.id);
+    check(await opp.locator('.pl-spewarn').count(), 0, '行動前は素早さの警告を出さない');
+    await opp.locator('.pl-mv', {hasText:'ねっとう'}).click();
+    await opp.getByRole('button', {name:'記録', exact:true}).click();
+    await mine.locator('.pl-mv', {hasText:'じしん'}).click();
+    await mine.getByRole('button', {name:'記録', exact:true}).click();
+    await page.locator('.tb-end:visible').click();
+    const saved = await state();
+    check(saved.turns[0].speWarn, [{mon:0, kind:'scarf'}], '想定外の先行をターンに記録する');
+    check(await opp.locator('.pl-spewarn').isVisible(), true, '想定外の先行は相手パネルに警告が出る');
+    check((await opp.locator('.pl-spewarn').innerText()).includes('想定外の先行'), true, '警告文に想定外の先行と出る');
+    check(errors, [], '想定外の先行の警告でブラウザ例外なし');
     await context.close();
   }
   console.log(`${checks} checks passed`);

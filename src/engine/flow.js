@@ -113,13 +113,16 @@ export function endTurn(b, usage, opts = {}) {
   if (!t) return [];
   const log = [];
   const res = boardContext(b, usage).strictAbility;
+  delete t.speWarn; // 推定し直すたびに付け替える (順序不明・未完了などで推定しないターンは警告なし)
   if (!opts.noOrder && !opts.incomplete && !t.noOrder && t.before && t.acts.filter(a => a.type === 'move').length >= 2) {
     try {
       const sim = clone(b);
       sim.state = clone(t.before.state); sim.pick = clone(t.before.pick);
       sim.opp.forEach((o, i) => { if (t.before.opp[i]) { o.item = o.item || ''; } });
       const before = sim.opp.map(o => JSON.stringify(o.speOk || null));
-      log.push(...inferSpeeds(sim, {acts: t.acts}, {resolveAbility: res}));
+      const speWarns = [];
+      log.push(...inferSpeeds(sim, {acts: t.acts}, {resolveAbility: res, speWarns}));
+      if (speWarns.length) t.speWarn = speWarns;
       sim.opp.forEach((o, i) => { if (JSON.stringify(o.speOk || null) !== before[i] && b.opp[i]) { b.opp[i].speOk = o.speOk; b.opp[i].scarfLikely = o.scarfLikely; } });
     } catch { /* 絞り込めなくても記録は続ける */ }
   }
@@ -1287,7 +1290,7 @@ export function reopenLastTurn(b, usage) {
     b.state=clone(snap.state); b.pick=clone(snap.pick); b.opp=clone(snap.opp); b.result=snap.result;
     t.acts=clone(snap.acts); t.auto=clone(snap.auto || []);
     for (const key of ['noOrder','incomplete']) { if (snap[key] == null) delete t[key]; else t[key]=snap[key]; }
-    t.open=true; delete t.end; delete t.undoEnd; b.updatedAt=Date.now(); b.undoRevision=(b.undoRevision||0)+1;
+    t.open=true; delete t.end; delete t.undoEnd; delete t.speWarn; b.updatedAt=Date.now(); b.undoRevision=(b.undoRevision||0)+1;
     return true;
   }
   if (!canReplay(b)) return false;
@@ -1298,7 +1301,7 @@ export function reopenLastTurn(b, usage) {
     delete a.endCorrection;
   }
   t.open=true; t.auto=[];
-  delete t.end; delete t.undoEnd; delete t.incomplete;
+  delete t.end; delete t.undoEnd; delete t.incomplete; delete t.speWarn;
   const ok=replay(b,usage,{fromTurn:ti,checkpoint:t.before,forget:[...generated].flatMap(revealsFrom)});
   if(ok) b.undoRevision=(b.undoRevision||0)+1;
   return ok;

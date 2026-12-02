@@ -136,10 +136,11 @@ const openLog = async () => { await page.getByRole('tab', {name:'ログ', exact:
 const closeLog = async () => { await pane('盤面'); };
 const realActs = t => t.acts.filter(a => a.type !== 'event').length;
 const oppP = page.locator('.pl.opp'), meP = page.locator('.pl.me');
-// 相手の先発: 右上のアイコン → 確定
+// 相手の先発: 右上のアイコン → プレビュー → 場に出す
 check(await oppP.locator('.pl-bmon').count() === 6, '相手の枠の右上に6体のアイコン');
 await oppP.locator('.pl-bmon[title="バンギラス"]').click();
-await oppP.getByRole('button', {name: '確定', exact: true}).click();
+check(await oppP.locator('.pl-preview').count() === 1, 'アイコンを押すとプレビューになる (まだ場には出ない)');
+await oppP.getByRole('button', {name: '場に出す', exact: true}).click();
 let b = await page.evaluate(() => window.__pokememo.store.battles()[0]);
 check(b.state.sides.me.active[0] === 0 && b.state.sides.opp.active[0] === 1, '初手が場に出る');
 check(b.pick.opp.join() === '1', '相手の選出に自動で入る');
@@ -173,7 +174,7 @@ await page.locator('.picker-bar input[type=search]').last().fill('がんせき�
 await page.locator('.picker-list .row').first().click();
 check(await meP.locator('.hp-pred').count() === 1, '技を選ぶと、受ける側のHPバーに予想が出る');
 await oppP.locator('.pa-predictions .pa-row').first().waitFor();
-check(await oppP.locator('.pa-row').count() === 3 && /→/.test(await oppP.locator('.pa-row.on').innerText()), `今のHPから減ったあとの予想が3通り出る (${(await oppP.locator('.pa-row.on').innerText()).replace(/\n/g, ' ')})`);
+check(await oppP.locator('.pa-row').count() === 2 && /→/.test(await oppP.locator('.pa-row.on').innerText()), `今のHPから減ったあとの予想が最小・最大の2通り出る (${(await oppP.locator('.pa-row.on').innerText()).replace(/\n/g, ' ')})`);
 await shot(page, 'board-predict');
 await oppP.getByLabel('残りHP', {exact: true}).fill('70');
 await shot(page, 'board-hp');
@@ -185,8 +186,10 @@ check(b.turns[1].acts.some(a => (a.auto || []).some(x => /実数値|説明がつ
 await meP.locator('.pl-mv', {hasText: 'じしん'}).click();
 check(await oppP.locator('.hp-pred').count() === 1, '自分の技でも相手のHPバーに予想');
 await meP.locator('.pa-predictions .pa-row').first().waitFor();
-await meP.locator('.pa-row', {hasText: '最小側の配分'}).click();
-check(await meP.locator('.pa-row.on', {hasText: '最小側の配分'}).count() === 1, '最小側の配分を確認できる');
+await meP.locator('.pa-row').nth(0).click(); // 1行目 = 「耐久全振り」(最小) の行
+check(await meP.locator('.pa-row.on', {hasText: '耐久全振り'}).count() === 1, '耐久全振りを確認できる');
+await meP.locator('.pa-row').nth(1).click(); // 2行目 = 「耐久無振り」(最大) の行
+check(await meP.locator('.pa-row.on', {hasText: '耐久無振り'}).count() === 1, '耐久無振りを確認できる');
 await meP.getByLabel('残りHP', {exact: true}).fill('20');
 await meP.getByRole('button', {name: '記録', exact: true}).click();
 b = await page.evaluate(() => window.__pokememo.store.battles()[0]);
@@ -215,6 +218,7 @@ b = await page.evaluate(() => window.__pokememo.store.battles()[0]);
 check(b.state.mons.opp[1].hp === 20 && !b.state.mons.opp[1].itemGone, `1つ戻すで盤面も戻る (${b.state.mons.opp[1].hp})`);
 await pane('盤面').catch(() => {});
 await shot(page, 'arena-center');
+await oppP.getByRole('tab', {name:'ステータス', exact:true}).click();
 check(await oppP.locator('.mp-table tbody tr').count() >= 4, '相手の表に 種族値/能力Pt/能力上昇/実数値');
 {
   const rank = () => oppP.locator('.mp-table .rankv').first().innerText();
@@ -228,10 +232,11 @@ check(await oppP.locator('.mp-table tbody tr').count() >= 4, '相手の表に �
 }
 await oppP.locator('.pl-speed-detail summary').click();
 check(await oppP.locator('.mp-speed li').count() >= 5, '素早さ一覧に自分の位置が入る');
-// 交代: ⇄ → アイコン → 確定 (いかくが入る)
+// 交代: ⇄ → アイコン → プレビュー → 交代確定 (いかくが入る)
 await meP.locator('.pl-swap').click();
 await meP.locator('.pl-bmon[title="ガオガエン"]').click();
-await meP.getByRole('button', {name: '確定', exact: true}).click();
+check(await meP.locator('.pl-preview').count() === 1, 'アイコンを押すと交代先のプレビューになる');
+await meP.getByRole('button', {name: '交代確定', exact: true}).click();
 b = await page.evaluate(() => window.__pokememo.store.battles()[0]);
 check(b.state.sides.me.active[0] === 2 && b.state.mons.opp[1].boosts.atk === -1, '交代でガオガエンが出て、いかくが入る');
 check(b.state.mons.me[2].hp < 100, `ステルスロックのダメージを自動で反映 (${b.state.mons.me[2].hp})`);
@@ -268,6 +273,7 @@ await page.locator('.dl-ic.opp').nth(1).click();
 check(await page.locator('.dl-ic.opp.on').count() === 1, '相手を切り替えられる');
 await pane('盤面');
 // 検索パネルのタイプ絞り込み
+await oppP.getByRole('tab', {name:'技・ダメ計', exact:true}).click();
 await oppP.locator('.pl-mv.empty').first().click();
 await page.locator('.overlay label.check input').check();
 await page.locator('.overlay .tf', {hasText: 'ドラゴン'}).click();
@@ -279,15 +285,15 @@ await page.getByRole('button', {name: '閉じる', exact: true}).last().click();
 await page.getByRole('tab', {name: 'ダメージ'}).click();
 await page.waitForSelector('.damage-six');
 check(await page.locator('.damage-move').first().locator('.damage-target').count() === 6, 'ダメージ表タブは相手6体ぶん');
-check(await page.locator('.damage-range-bar').count() > 0, 'ダメージ表にゲージが出る');
+check(await page.locator('.damage-hpbar').count() > 0, 'ダメージ表に残りHPバーが出る');
 await shot(page, 'dmg-tab');
-check(await page.getByRole('tab').count() === 5, '選出・盤面・ダメージ・ログ・傾向を1段に統合');
+check(await page.locator('.battle > .tabs').getByRole('tab').count() === 5, '選出・盤面・ダメージ・ログ・傾向を1段に統合');
 await page.getByRole('tab', {name: '盤面'}).click();
 await pane('ダメージ・ログ');
 await page.getByRole('tab', {name:'ダメージ', exact:true}).click();
 await page.getByRole('tab', {name:'ログ', exact:true}).click();
 check(await page.locator('.battle-log .tl-turn').count() >= 2, '右側のログにターンが並ぶ');
-await page.getByRole('tab', {name:'傾向', exact:true}).click();
+await page.locator('.battle > .tabs').getByRole('tab', {name:'傾向', exact:true}).click();
 await page.getByRole('tab', {name:'ダメージ', exact:true}).click();
 await page.getByRole('tab', {name: '盤面'}).click();
 // 勝敗をつけて統計へ

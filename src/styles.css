@@ -404,6 +404,15 @@ tr.picked td { background: var(--accent-soft); }
 .sel-oppnames th .sprite { display: block; margin: 0 auto 2px; }
 .sel-oppnames th span { display: block; }
 .sel-table td.sel-cell { padding: 4px 5px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); min-width: 112px; vertical-align: middle; }
+.sel-coverage h5 { margin: 10px 0 4px; font-size: 12.5px; }
+.cov-table { border-collapse: collapse; font-size: 12px; width: 100%; }
+.cov-table th, .cov-table td { padding: 3px 6px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
+.cov-table thead th { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.cov-table tr.cov-bad td { background: var(--opp-soft); }
+.cov-mon { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.cov-table .mega-cell small { display: block; color: var(--muted); font-size: 11px; margin-top: 1px; }
+.cov-table .mega-cell.good { box-shadow: inset 0 0 0 2px #3aa76d; }
+.cov-table .mega-cell.bad { box-shadow: inset 0 0 0 2px #e08a3c; }
 .eff { display: inline-flex; align-items: center; gap: 1px; font-size: 10.5px; }
 .eff b { font-size: 10px; }
 .cx-rec { display: flex; justify-content: space-between; gap: 4px; font-size: 10px; color: var(--muted); border-top: 1px dashed var(--border); padding-top: 2px; }
@@ -679,6 +688,21 @@ select.pl-dd { appearance: none; -webkit-appearance: none; padding-right: 22px; 
 .pl-hp.edit { grid-template-columns: 1fr 72px auto auto auto; cursor: default; background: var(--accent-soft); border-radius: 8px; padding: 4px 6px; display: flex; flex-wrap: wrap; }
 .pl-hp.edit input[type=range] { width: 100%; }
 .pl-body { grid-template-columns: minmax(0, 1fr) auto; align-items: start; display: flex; flex-direction: column; gap: 2px; }
+/* パネル内のタブ (ステータス / 技・ダメ計 / 傾向): 開くのは1つだけ。閉じたページもマウントしたまま畳むので、
+   切り替えで再マウント・再計算は起きず、予測や入力途中の状態はそのまま残る。 */
+.pl-tabbar { display: flex; gap: 4px; }
+.pl-tab { flex: 1 1 0; min-height: 30px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface2); color: var(--muted); font-size: 13px; font-weight: 700; cursor: pointer; }
+.pl-tab.on { background: var(--surface); color: var(--text); border-color: var(--accent); box-shadow: inset 0 -3px 0 var(--accent); }
+.pl-tabpage { display: flex; flex-direction: column; min-height: 0; }
+.pl-tabpage.closed { height: 0; overflow: hidden; visibility: hidden; flex: none; }
+.pl-trend { padding: 4px 2px; font-size: 13px; }
+.pl-trend-head { display: flex; align-items: center; gap: 6px; }
+.pl-trend-head .cap { color: var(--muted); font-size: 11px; }
+.pl-trend-head .tag { margin-left: 0; font-weight: 700; }
+.pl-trend-meta { margin: 4px 0; font-size: 12px; color: var(--muted); }
+.pl-trend .bars { margin: 4px 0 8px; }
+.pl-trend .bars h5 { margin: 6px 0 2px; font-size: 12px; }
+.pl-trend .bars h5 .muted { font-weight: 400; font-size: 11px; }
 .pl-moves { display: grid; grid-template-columns: 1fr 1fr; align-content: start; gap: 4px; }
 .pl-mv { position: relative; overflow: hidden; display: flex; border: 1.5px solid var(--border); border-radius: 9px; background: var(--surface); text-align: left; font-weight: 600; color: var(--text); min-width: 0; align-items: flex-start; justify-content: center; padding: 3px 6px 3px 11px; flex-direction: row; gap: 3px; font-size: 13px; min-height: 32px; }
 .pl-mv .mv-nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; width: auto; }
@@ -689,6 +713,10 @@ select.pl-dd { appearance: none; -webkit-appearance: none; padding-right: 22px; 
 .pl-pp { font-size: 11px; color: var(--muted); font-weight: 500; }
 .pl-state { border-radius: 8px; display: flex; flex-wrap: wrap; align-content: flex-start; border: 0; padding: 0; gap: 3px; font-size: 11px; }
 .pl-state .cap { color: var(--muted); flex-basis: auto; margin: 0; font-size: 11px; }
+.pl-infer { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; font-size: 11px; }
+.pl-infer .cap { color: var(--muted); margin: 0; font-size: 11px; }
+.pl-infer .tag { margin-left: 0; font-weight: 700; }
+.pl-spewarn { background: var(--warn-bg); color: var(--warn-text); border: 1.5px solid var(--bad); border-radius: 8px; padding: 6px 10px; margin: 4px 0; font-size: 13px; font-weight: 700; }
 .pl-bench { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; }
 .pl-swap { border-radius: 50%; border: 1.5px solid var(--border); background: var(--surface); color: var(--text); width: 34px; height: 34px; font-size: 20px; }
 .pl-swap.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
@@ -749,6 +777,15 @@ select.pl-dd { appearance: none; -webkit-appearance: none; padding-right: 22px; 
 .pa-ko { font-size: 12px; font-weight: 700; }
 .pa-ko.sure { color: #fff; background: var(--bad); padding: 1px 6px; border-radius: 999px; }
 .pa-ko.maybe { color: var(--bad); }
+.pa-preview-note { display: block; margin: 0 0 4px; }
+
+/* 控えのプレビュー: 場のポケモンと見分けがつくよう、枠と見出しで明示する */
+.pl-preview { border: 2px dashed var(--accent); border-radius: 10px; padding: 8px 10px; margin: 4px 0; background: var(--accent-soft); }
+.pl-preview-head { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; font-size: 13px; }
+.pl-preview-head b { color: var(--accent); }
+.pl-preview-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.pl-preview-actions .btn { min-height: 40px; padding: 6px 16px; font-weight: 700; }
+.preview-moves { margin-top: 4px; }
 
 /* 検索パネルは高さを固定 (絞り込みで枠が動かない) */
 .sheet.tall { height: 92dvh; }
@@ -843,8 +880,18 @@ select.pl-dd { appearance: none; -webkit-appearance: none; padding-right: 22px; 
 .dl-st .step-range { grid-template-columns: 26px minmax(0, 1fr) 26px; gap: 2px; }
 .dl-st .step-btn { min-height: 28px; font-size: 14px; }
 .pl-hp.edit .step-range { flex: 1 1 160px; }
+.play-side { min-width: 0; }
 @media (min-width: 760px) {
-  .play { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .play { grid-template-columns: minmax(0, 1fr) 152px minmax(0, 1fr); align-items: start; }
+  .play-side { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+}
+@media (max-width: 759px) {
+  /* 縦画面のフォールバック: 相手 (上) / 自分 / 操作カラム の順に積む (追随させると操作の邪魔になるため通常のブロック) */
+  .play { display: flex; flex-direction: column; }
+  .play-side { display: flex; flex-direction: column; gap: 6px; }
+  .play-side.opp { order: 1; }
+  .play-side.me { order: 2; }
+  .play-center { order: 3; }
 }
 @media (min-width: 1000px) {
   .pl-act.move { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; }
@@ -869,6 +916,20 @@ select.pl-dd { appearance: none; -webkit-appearance: none; padding-right: 22px; 
 /* 対戦ナビゲーションは上部の1段に統合。 */
 .battle-field { padding: 5px 8px 0; }
 .battle > .arena-turnbar { margin: 6px 8px 0; }
+/* 盤面の中央カラム: ターン数・天候・フィールド (FieldBar) とターン操作 (TurnBar) を縦に積む。
+   一番右の固定欄だった頃の .arena-turnbar 向け指定は、ここでは縦積み用に上書きする。 */
+.play-center-col.arena-turnbar { position: static; }
+.play-center-col { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.play-center-col .pl-field { flex-direction: column; align-items: stretch; gap: 6px; }
+.play-center-col .pl-field .tag.strong { font-size: 15px; text-align: center; padding: 5px 6px; }
+.play-center-col .field-editor { display: flex; }
+.play-center-col .field-select { flex: 1 1 auto; justify-content: center; }
+.play-center-col .turnbar { position: static; flex-direction: column; align-items: stretch; flex-wrap: nowrap; box-shadow: none; }
+.play-center-col .tb-status { flex-wrap: wrap; flex: none; }
+.play-center-col .tb-auto { display: block; flex-basis: auto; font-size: 11px; }
+.play-center-col .tb-end { order: -1; min-height: 52px; font-size: 17px; }
+.play-center-col .tb-check-count { order: -1; flex-basis: auto; }
+.play-center-col .tb-maybe, .play-center-col .tb-exp { flex-basis: auto; }
 .pl-title { align-items: center; flex: 1 1 auto; grid-template-columns: auto auto minmax(0,1fr); align-content: start; display: flex; flex-wrap: nowrap; gap: 3px; min-width: 0; }
 .pl-head .pl-bench { flex: 0 0 auto; justify-content: flex-end; gap: 2px; max-width: none; }
 .pl-head .pl-bmon { width: 30px; height: 32px; }
@@ -981,22 +1042,22 @@ button, input, select, summary, .pl-hp { touch-action: manipulation; }
 .tb-order .input { width: 100%; min-width: 0; font-size: 12px; }
 .cant-direct { margin: 4px 0; }
 @media (min-width: 980px) {
-  .battle.board-workspace { display: grid; grid-template-columns: minmax(0, 1fr) 210px; column-gap: 6px; align-items: start; }
-  .board-workspace > .battle-head, .board-workspace > .tabs, .board-workspace > .battle-field { grid-column: 1 / -1; }
-  .board-workspace > .battle-body { grid-column: 1; min-width: 0; }
-  .board-workspace > .arena-turnbar { grid-column: 2; grid-row: 4; position: sticky; top: 8px; bottom: auto; margin: 6px 6px 0 0; max-height: calc(100dvh - 150px); overflow-y: auto; }
-  .board-workspace .arena-turnbar .turnbar { flex-direction: column; align-items: stretch; flex-wrap: nowrap; }
-  .board-workspace .arena-turnbar .tb-auto { display: block; font-size: 11px; }
-  .board-workspace .arena-turnbar .tb-status { flex-wrap: wrap; flex: none; }
-  .board-workspace .arena-turnbar .tb-end { order: -1; min-height: 44px; }
-  .board-workspace .arena-turnbar .tb-check-count { order: -1; }
-  .board-workspace .arena-turnbar .tb-maybe { flex-basis: auto; }
-  .board-workspace .play { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
+  /* 盤面タブ (iPad横を主対象): 自分 (左) | 中央カラム 168px | 相手 (右)。
+     盤面全体の高さを画面に収め、ページスクロールなしで一望できるようにする。
+     パネル内はタブの開いているページが残りの高さをすべて使う。 */
+  .board-workspace .play { grid-template-columns: minmax(0, 1fr) 168px minmax(0, 1fr); align-items: stretch; height: calc(100dvh - 196px); min-height: 440px; }
+  .board-workspace .pl-tabpage.moves.open { overflow: hidden; }
+  .board-workspace .pl-tabpage.moves .pl-lower { height: 100%; min-height: 0; align-items: stretch; }
+  .board-workspace .pl-action-column { overflow-y: auto; min-height: 0; scrollbar-gutter: stable; }
+  .board-workspace .pa-row { padding: 3px 8px; }
+  .board-workspace .play-side .pl { flex: 1 1 auto; min-height: 0; }
+  .board-workspace .play-center { min-width: 0; min-height: 0; }
+  .board-workspace .play-center-col { height: 100%; max-height: 100%; overflow-y: auto; }
   .board-workspace .pl { min-width: 0; }
-  .board-workspace .pl-main { display: grid; gap: 3px; height: 570px; min-height: 570px; }
+  .board-workspace .pl-main { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; height: auto; }
   .board-workspace .pl-head, .board-workspace .pl-info { overflow: auto; }
-  .board-workspace .pl-body { min-height: 0; overflow-y: auto; height: 166px; }
-  .board-workspace .pl-action-column { overflow-y: auto; scrollbar-gutter: stable; }
+  .board-workspace .pl-tabpage.open { flex: 1 1 auto; min-height: 0; }
+  .board-workspace .pl-tabpage.stats.open, .board-workspace .pl-tabpage.trend.open { overflow-y: auto; }
   .board-workspace .pl-act.move > * { order: 6; flex-shrink: 0; }
   .board-workspace .pl-act.move > .pa-h { order: 0; }
   .board-workspace .pl-act.move > .pa-outcomes { order: 1; }
@@ -1065,28 +1126,63 @@ button, input, select, summary, .pl-hp { touch-action: manipulation; }
  .board-workspace .pl-head{overflow:visible;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:32px 32px;gap:3px}
  .board-workspace .pl-head .pl-bench{max-width:none;flex-wrap:nowrap}
 }
-.damage-overview{--damage-blue:#2684d7;--damage-soft:#7db8eb;max-width:1440px;margin:auto}
-.damage-overview-head{display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
-.damage-range-help{font-size:11px;line-height:1.5;color:var(--muted);margin:4px 0 10px}
-.damage-move-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+/* ダメージタブ: 与ダメージ (左) と被ダメージ (右) を並べて一望する。
+   上に両側の攻撃側ピッカー、その下に2パネル。各パネル内は技ごとに相手6体。 */
+.damage-overview{--damage-blue:#2684d7;--damage-soft:#7db8eb;max-width:1600px;margin:auto;display:flex;flex-direction:column;gap:6px}
+.damage-overview-head{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.damage-title{font-size:15px}
+.damage-help{margin-left:auto}
+.damage-help>summary{cursor:pointer;font-size:12px;color:var(--muted)}
+.damage-range-help{font-size:11px;line-height:1.5;color:var(--muted);margin:4px 0 2px;max-width:680px}
+.damage-pickers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;border:1px solid var(--border);border-radius:12px;padding:7px 9px;background:var(--surface)}
+.damage-forme-note{margin:0}
+.damage-duo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:start;min-height:0}
+.damage-panel{border:1px solid var(--border);border-radius:12px;overflow:hidden;background:var(--bg);min-width:0}
+.damage-panel-head{display:flex;align-items:center;gap:8px;padding:5px 10px;border-bottom:1px solid var(--border);background:color-mix(in srgb,var(--me) 10%,transparent)}
+.damage-panel.opp .damage-panel-head{background:color-mix(in srgb,var(--opp) 10%,transparent)}
+.damage-panel-head>b{font-size:14px}
+.damage-panel-atk{display:inline-flex;align-items:center;gap:4px;font-weight:700;font-size:13px}
+.damage-panel-effects{font-size:11px;color:var(--accent);margin-left:auto;text-align:right}
+.damage-move-grid{display:grid;grid-template-columns:1fr;gap:8px;padding:8px}
 .damage-move{border:1px solid var(--border);border-radius:12px;overflow:hidden;background:var(--bg)}
 .damage-move>header{display:flex;align-items:center;gap:7px;background:color-mix(in srgb,var(--damage-blue) 9%,transparent);border-bottom:1px solid var(--border);padding:5px 9px;min-height:32px}
 .damage-move>header small{margin-left:auto;color:var(--muted);font-size:10px}
 .damage-six{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:6px}
-.damage-target{border:1px solid transparent;border-radius:8px;background:transparent;color:var(--text);text-align:left;min-width:0;display:flex;flex-direction:column;justify-content:center;cursor:pointer;touch-action:manipulation;padding:3px 5px;gap:2px;min-height:68px;position:relative}
+.damage-target{border:1px solid transparent;border-radius:8px;background:transparent;color:var(--text);text-align:left;min-width:0;display:flex;flex-direction:column;justify-content:center;cursor:pointer;touch-action:manipulation;padding:3px 5px;gap:2px;min-height:62px;position:relative}
 .damage-target.focused{border-color:var(--damage-blue);background:color-mix(in srgb,var(--damage-blue) 8%,transparent)}
 .damage-target.active .damage-target-name:before{content:'●';color:var(--damage-blue);font-size:6px}
 .damage-target-name{display:flex;gap:2px;align-items:center;min-width:0;line-height:1.2;height:22px}
 .damage-target-name b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11px}
 .damage-target-name small{font-size:9px;color:var(--muted)}
 .damage-percent>span,.damage-percent>small{font-size:10px;color:var(--muted);font-weight:400}
-.damage-range-bar{display:block;background:var(--border);position:relative;overflow:hidden;border-radius:4px;height:4px;flex-shrink:0}
-.damage-range-bar i,.damage-range-bar b{position:absolute;left:0;top:0;height:100%;background:var(--damage-soft)}
-.damage-range-bar b{background:var(--damage-blue)}
+/* 配分別の2パターン表示: ラベル+ダメージ% (大きめ) +短い確定数バッジ+残りHPバーを1ブロックに */
+.damage-scen{display:flex;flex-direction:column;gap:2px;min-width:0}
+.damage-scen-head{display:flex;align-items:baseline;gap:4px;white-space:nowrap;line-height:17px;min-width:0}
+.damage-scen-label{font-size:9.5px;font-weight:700;flex-shrink:0;padding:0 4px;border-radius:4px;line-height:14px}
+.damage-scen.low .damage-scen-label{background:color-mix(in srgb,var(--damage-blue) 16%,transparent);color:var(--damage-blue)}
+.damage-scen.high .damage-scen-label{background:color-mix(in srgb,var(--bad) 13%,transparent);color:var(--bad)}
+.damage-scen-pct{font-weight:800;font-size:14.5px;flex-shrink:0}
+.damage-scen-pct small{font-size:9px;color:var(--muted);font-weight:400;margin-left:1px}
+.damage-scen-bar-row{display:flex;align-items:center;gap:4px;min-width:0}
+.damage-scen-bar-row .damage-hpbar{flex:1 1 auto}
+.damage-scen-ko{font-size:9.5px;color:var(--muted);white-space:nowrap;flex-shrink:0}
+.damage-scen-ko.sure{color:#fff;background:var(--bad);font-weight:700;padding:0 5px;border-radius:999px;line-height:14px}
+/* 受けた後の残りHPバー (盤面のHPバーと同じ見せ方・色: 実色=残りうる上限まで、赤縞=失う分、枠=乱数の帯) */
+.damage-hpbar{display:block;position:relative;height:9px;border-radius:5px;background:var(--surface2);box-shadow:inset 0 0 0 1px var(--border);overflow:hidden;flex-shrink:0}
+.damage-hpbar i{position:absolute;top:0;height:100%}
+.damage-hpbar .dhp-fill{left:0}
+.damage-hpbar .dhp-fill.g{background:#35b36a}
+.damage-hpbar .dhp-fill.y{background:#e0b020}
+.damage-hpbar .dhp-fill.r{background:#e04848}
+.damage-hpbar .dhp-pred{background:repeating-linear-gradient(45deg,rgba(220,60,60,.55) 0 4px,rgba(220,60,60,.25) 4px 8px)}
+.damage-hpbar .dhp-range{border-left:2px solid var(--text);border-right:2px solid var(--text);opacity:.45;box-sizing:border-box}
+.damage-target:has(.damage-scen){min-height:104px;justify-content:flex-start}
+.damage-detail-scen{margin:8px 0}
+.damage-detail-scen p{margin:0}
+.damage-detail-scen .damage-hpbar{height:11px;margin-top:3px;max-width:440px}
+.pad>.damage-hpbar{height:11px;max-width:440px;margin:2px 0 6px}
 .damage-cell-note{font-size:9px;text-align:center;color:var(--muted);line-height:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .damage-cell-effects{color:var(--accent);text-align:center;font-size:8px;line-height:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.damage-active-effects{font-size:12px;padding:5px 0;color:var(--accent)}
-.damage-bottom-picker{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;position:sticky;z-index:5;border:1px solid var(--border);border-radius:12px;padding:8px;margin-top:10px;box-shadow:0 -3px 14px #0001;bottom:calc(var(--nav-h) + env(safe-area-inset-bottom));background:var(--surface)}
 .damage-team-label{display:flex;align-items:center;gap:8px;font-size:12px;margin-bottom:4px}
 .damage-team-label span{font-size:10px;color:var(--muted)}
 .damage-team-icons{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px}
@@ -1097,14 +1193,23 @@ button, input, select, summary, .pl-hp { touch-action: manipulation; }
 .damage-form-picker .chip{font-size:10px;padding:4px 7px;min-height:28px}
 .damage-form-picker .chip.on{border-color:var(--damage-blue);background:color-mix(in srgb,var(--damage-blue) 15%,transparent)}
 .damage-manual>summary{cursor:pointer;font-weight:600;padding:12px;border:1px solid var(--border);border-radius:8px}
-@media(max-width:760px){.damage-move-grid{grid-template-columns:1fr}.damage-bottom-picker{grid-template-columns:1fr;position:static}.damage-percent{font-size:15px}}
+@media(max-width:760px){.damage-duo{grid-template-columns:1fr}.damage-pickers{grid-template-columns:1fr}.damage-percent{font-size:15px}}
 .damage-target-name img{width:22px!important;height:22px!important}
 .damage-percent{display:flex;align-items:baseline;justify-content:center;font-weight:800;gap:3px;white-space:nowrap;line-height:20px;font-size:16px}
-@media(min-width:980px){.damage-overview .damage-six{padding:4px;gap:2px}.damage-overview .damage-range-help{margin-bottom:5px}.damage-overview .damage-bottom-picker{padding:6px;gap:8px}.damage-overview .damage-team-label{margin-bottom:2px}.damage-overview .damage-mon img{height:26px!important;width:26px!important}}
+@media(min-width:980px){
+  /* iPad横: ダメージタブ全体を画面の高さに収め、スクロールは各パネルの内側だけにする */
+  /* 高さは battle-head + タブ + フィールドバー + main の下部余白を差し引いた残り */
+  .damage-workspace{height:calc(100dvh - 246px);display:flex;flex-direction:column}
+  .damage-workspace .damage-overview{flex:1 1 auto;min-height:0;width:100%}
+  .damage-overview .damage-duo{flex:1 1 auto;min-height:0;align-items:stretch}
+  .damage-overview .damage-panel{overflow-y:auto;min-height:0}
+  .damage-overview .damage-six{padding:4px;gap:2px}
+  .damage-overview .damage-target{padding:3px 4px}
+  .damage-overview .damage-team-label{margin-bottom:2px}
+  .damage-overview .damage-mon img{height:26px!important;width:26px!important}
+}
 .damage-cell-caption{display:flex;gap:3px;justify-content:space-between;min-height:11px;overflow:hidden;line-height:11px}
-.damage-overview-head .damage-active-effects{padding:0;font-size:11px;margin-left:auto}
 .damage-cell-caption .damage-cell-note,.damage-cell-caption .damage-cell-effects{font-size:9px;line-height:11px}
-.damage-overview .damage-target{min-height:68px}
 .pl-head>.pl-form-controls{grid-column:1/-1;flex-wrap:nowrap;min-height:32px}
 .field-editor{display:inline-flex;align-items:stretch;gap:3px}
 .field-select{position:relative;cursor:pointer;min-height:36px}
@@ -1165,10 +1270,8 @@ button, input, select, summary, .pl-hp { touch-action: manipulation; }
 .pl-action-column .pl-act.move .pa-h .btn{min-height:24px;padding:0 4px;font-size:11px}
 .pl-action-column .pa-quick-fields input::placeholder{font-size:14px;font-weight:400;color:var(--muted)}
 @media(min-width:980px) and (max-height:800px){
- .board-workspace .pl-main{height:520px;min-height:520px;grid-template-rows:56px 26px 28px 26px 152px 188px minmax(22px,1fr)}
- .board-workspace .pl .pl-lower,.board-workspace .pl-action-column{height:188px;min-height:188px}
+ /* 背の低い横画面では見出し周りだけ詰める (盤面の高さ自体は .play の dvh 計算で追随する) */
  .board-workspace .pl-info .pl-dd{min-height:24px}
- .board-workspace .pl-body{height:152px}
  .board-workspace .pl-head{grid-template-rows:30px 24px;gap:2px}
  .board-workspace .pl-head>.pl-form-controls{min-height:24px}
 }
@@ -1200,7 +1303,9 @@ button, input, select, summary, .pl-hp { touch-action: manipulation; }
 .estimate-note { font-size: 10px; color: var(--muted); margin: 3px 0 0; line-height: 1.3; }
 
 /* 記録の訂正と、HP・発動・交代を操作している場所で完結させる。 */
-.entry-notice { display:flex; align-items:center; flex-wrap:wrap; gap:4px; font-size:11px; padding:3px 5px; background:var(--accent-soft); border-radius:6px; }
+.entry-notice { display:flex; flex-direction:column; gap:4px; font-size:12px; padding:6px 8px; background:var(--warn-bg); color:var(--warn-text); border:1.5px solid var(--bad); border-radius:8px; }
+.entry-notice b { font-size:13px; }
+.entry-notice .chips { gap:4px; }
 .entry-notice .chip { min-height:36px; touch-action:manipulation; }
 .pl-action-column .quick-correct { min-height: 44px; width: 100%; white-space: normal; }
 .pa-switch { order:5; padding:4px 0; font-size:11px; }
@@ -1209,12 +1314,6 @@ button, input, select, summary, .pl-hp { touch-action: manipulation; }
 .pl-action-column .pa-quick-fields .pa-sash { min-height:44px; width:100%; padding:4px; color:var(--text); border:1px solid var(--accent); touch-action:manipulation; }
 .pa-sash.on { background:var(--accent-soft); color:var(--accent); font-weight:700; }
 .pl-mv, .pl-suggestions button, .pa-outcomes button { touch-action:manipulation; }
-@media(min-width:980px){
- .board-workspace .pl-main { grid-template-rows: minmax(56px,auto) minmax(28px,auto) 32px 28px minmax(138px,auto) 224px minmax(28px,1fr); }
-}
-
-.pl-info:has(.entry-notice) { flex-wrap:wrap; height:auto; }
-
 .pl-action-column .pa-record .pa-sash { min-height:44px; flex:1; padding:4px; font-size:12px; touch-action:manipulation; }
 .pl-action-column .pa-record .primary { flex:1; }
 .pl-act.move>.pa-switch { order:3; }
@@ -1233,9 +1332,6 @@ button, input, select, summary, .pl-hp { touch-action: manipulation; }
 .hp-control .step-track { width:100%; }
 .hp-control .step-track input[type=range] { display:block; width:100%; min-width:0; height:24px; min-height:24px; margin:0; padding:0; border:0; background:transparent; accent-color:var(--accent); }
 .quick-correction .hp-control { margin:10px 0; }
-@media(min-width:980px){
- .board-workspace .pl .pl-lower,.board-workspace .pl-action-column { height:224px; min-height:224px; }
-}
 .edit-self-hp { display:flex; flex-direction:column; gap:6px; padding:8px 0; }
 @media(max-width:979px){
  .pl-act.move>* { order:6; }
@@ -1310,3 +1406,49 @@ button, input, select, summary, .pl-hp { touch-action: manipulation; }
 .rule-mon-picker>.btn { display:flex; align-items:center; gap:3px; min-height:44px; touch-action:manipulation; }
 .selection-comparison .selection-condition-tabs small { display:block; font-size:10px; font-weight:400; }
 .selection-comparison>.hint { margin:4px 8px; }
+
+/* ==== 盤面レイアウト見直し (アクセラレーター参考: 陣営色の面分け + 結果を大きく) ====
+   左=自分(青)/右=相手(赤) の色分けをパネル全体に出し、ダメージ結果 (残りHP・%・確定数) を
+   内訳より大きく見せる。色は既存トークン (--me/--opp と各 soft) のみを使う。 */
+.pl { border-color: var(--opp); background: var(--surface); background: color-mix(in srgb, var(--surface) 80%, var(--opp-soft)); gap: 6px; padding: 8px 10px; }
+.pl.me { border-color: var(--me); background: var(--surface); background: color-mix(in srgb, var(--surface) 80%, var(--me-soft)); }
+.pl.opp.acting { box-shadow: 0 0 0 2px var(--opp); }
+.pl.me.acting { box-shadow: 0 0 0 2px var(--me); }
+.pl-main { gap: 5px; }
+.pl-head { background: var(--opp-soft); border-radius: 8px; padding: 2px 6px; }
+.pl.me .pl-head { background: var(--me-soft); }
+.pl-owner { background: var(--opp); color: #fff; padding: 1px 8px; border-radius: 999px; }
+.pl.me .pl-owner { background: var(--me); color: #fff; }
+.pl-name { font-size: 17px; }
+.pl.opp .mp-table thead th { background: color-mix(in srgb, var(--surface) 55%, var(--opp-soft)); }
+.pl.me .mp-table thead th { background: color-mix(in srgb, var(--surface) 55%, var(--me-soft)); }
+.pl.opp .pl-mv.on { border-color: var(--opp); background: var(--opp-soft); }
+.pl.me .pl-mv.on { border-color: var(--me); background: var(--me-soft); }
+.pl-mv { min-height: 34px; }
+.pl-hp .hpbar { height: 14px; }
+.pl-hp > b { font-size: 16px; }
+
+/* ダメージ予測: 結果 (残りHPと確定数) を一番大きく、%レンジをその次に */
+.pa-predictions { background: var(--surface); border: 1.5px solid var(--border); border-radius: 10px; padding: 6px; }
+.pa-prediction-title { font-size: 14px; }
+.pa-row { padding: 7px 10px; border-radius: 10px; }
+.pa-after { font-size: 16px; }
+.pa-after b { font-size: 21px; }
+.pa-sub { font-size: 12px; }
+.pa-sub small { font-size: 13px; font-weight: 700; color: var(--text); }
+.pa-ko { font-size: 13.5px; }
+.pa-ko.sure { font-size: 14.5px; padding: 2px 10px; }
+.pl.me .pa-row.on { border-color: var(--me); background: var(--me-soft); }
+.pl.opp .pa-row.on { border-color: var(--opp); background: var(--opp-soft); }
+@media (max-width: 760px) {
+  .pa-after { font-size: 14px; }
+  .pa-after b { font-size: 18px; }
+  .pa-sub small { font-size: 12px; }
+  .pa-ko { font-size: 12.5px; }
+  .pa-ko.sure { font-size: 13.5px; padding: 2px 8px; }
+}
+@media (max-width: 760px) {
+  .pa-lb { width: 4.2em; }
+  .pa-after { font-size: 13px; }
+  .pa-after b { font-size: 16px; }
+}
