@@ -23,7 +23,9 @@ export function grounded({build, cond}, ctx = {}) {
     (!typesOf(build, cond).includes('Flying') && !['levitate', 'eelevate'].includes(ab) && item !== 'airballoon');
 }
 
-export const WEATHERS = [['', 'なし'], ['Sun', 'はれ'], ['Rain', 'あめ'], ['Sand', 'すなあらし'], ['Snow', 'ゆき']];
+// 天候の日本語名の正本。WEATHERS (UI の選択肢ペア) はここから導出し、battle.js もこれを使う。
+export const WEATHER_JA = {Sun: 'はれ', Rain: 'あめ', Sand: 'すなあらし', Snow: 'ゆき'};
+export const WEATHERS = [['', 'なし'], ...Object.entries(WEATHER_JA)];
 export const TERRAINS = [['', 'なし'], ['Electric', 'エレキ'], ['Grassy', 'グラス'], ['Misty', 'ミスト'], ['Psychic', 'サイコ']];
 export const STATUSES = [['', 'なし'], ['brn', 'やけど'], ['par', 'まひ'], ['psn', 'どく'], ['tox', 'もうどく'], ['slp', 'ねむり'], ['frz', 'こおり']];
 

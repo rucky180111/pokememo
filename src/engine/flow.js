@@ -88,7 +88,7 @@ function sleepBlocked(b, side, i, res) {
 }
 // マジックミラーではね返る変化技
 const BOUNCE = new Set(['stealthrock', 'spikes', 'toxicspikes', 'stickyweb', 'yawn', 'taunt', 'encore', 'thunderwave', 'willowisp', 'toxic', 'glare', 'spore', 'sleeppowder', 'stunspore', 'hypnosis', 'leechseed', 'partingshot', 'charm', 'faketears', 'scaryface', 'screech', 'roar', 'whirlwind', 'trick', 'switcheroo', 'soak', 'magicpowder', 'trickortreat', 'forestscurse', 'nobleroar', 'tickle', 'stringshot', 'cottonspore', 'disable', 'torment', 'embargo', 'healblock', 'confuseray', 'swagger', 'sweetkiss', 'teeterdance', 'gastroacid', 'worryseed', 'simplebeam', 'entrainment', 'skillswap', 'poisonpowder', 'lovelykiss', 'sing', 'grasswhistle', 'darkvoid', 'yawn', 'defog', 'memento', 'babydolleyes', 'playnice', 'venomdrench', 'tearfullook', 'captivate', 'meanlook', 'block', 'spiderweb']);
-import {clone, other, buildOf, condOf, sendOut, megaEvolve, applyMoveEffects, applyBoosts, setHP, turnNumber, UNDO_DEPTH, defaultAbilityResolver, applyEntryAbility, setWeather, setTerrain, setSideFlag, setFieldFlag, WEATHER_JA, TERRAIN_JA, WEATHER_ABILITY, TERRAIN_ABILITY, maxHPOf, activeItem, healHP, unknownHP} from './battle.js';
+import {clone, other, buildOf, condOf, sendOut, megaEvolve, applyMoveEffects, applyBoosts, setHP, turnNumber, UNDO_DEPTH, defaultAbilityResolver, applyEntryAbility, setWeather, setTerrain, setSideFlag, setFieldFlag, WEATHER_JA, TERRAIN_JA, WEATHER_ABILITY, TERRAIN_ABILITY, STAT_JA_FULL, maxHPOf, activeItem, healHP, unknownHP} from './battle.js';
 import {boardContext} from './board.js';
 import {inferFromTaken, inferFromDealt, applyInference, inferable, applyHpConstraint} from './infer-dmg.js';
 import {inferSpeeds} from './infer.js';
@@ -653,7 +653,6 @@ export function addAct(b, input, usage) {
 }
 
 const STATUS_JA = {'': '状態異常が回復', brn: 'やけど', par: 'まひ', psn: 'どく', tox: 'もうどく', slp: 'ねむり', frz: 'こおり'};
-const STAT_JA = {atk: 'こうげき', def: 'ぼうぎょ', spa: 'とくこう', spd: 'とくぼう', spe: 'すばやさ'};
 const FLAG_JA = {reflect: 'リフレクター', lightScreen: 'ひかりのかべ', auroraVeil: 'オーロラベール', tailwind: 'おいかぜ', sr: 'ステルスロック', trickRoom: 'トリックルーム', gravity: 'じゅうりょく'};
 
 /**
@@ -686,13 +685,13 @@ function recordBoosts(b, ev) {
     let entry = changes.find(x => x.side === side && x.mon === mon);
     if (!entry) { entry = {side, mon, before: clone(cond.boosts), set: clone(cond.boosts)}; changes.push(entry); }
     const values = ev.kind === 'boost' ? {[edit.stat]: (cond.boosts[edit.stat] || 0) + Number(edit.delta || 0)} : edit.set || {};
-    for (const k of Object.keys(STAT_JA)) if (values[k] != null) {
+    for (const k of Object.keys(STAT_JA_FULL)) if (values[k] != null) {
       const value = Math.max(-6, Math.min(6, Number(values[k]) || 0));
       cond.boosts[k] = value;
       entry.set[k] = value;
     }
   }
-  const net = changes.filter(x => Object.keys(STAT_JA).some(k => (x.before[k] || 0) !== (x.set[k] || 0)));
+  const net = changes.filter(x => Object.keys(STAT_JA_FULL).some(k => (x.before[k] || 0) !== (x.set[k] || 0)));
   if (merging) t.acts.splice(previous, 1);
   if (!net.length) {
     if (!t.acts.length) b.turns.pop();
@@ -700,9 +699,9 @@ function recordBoosts(b, ev) {
     return ['能力変更を取り消しました'];
   }
   const text = net.map(x => {
-    const diffs = Object.keys(STAT_JA).filter(k => (x.before[k] || 0) !== (x.set[k] || 0)).map(k => {
+    const diffs = Object.keys(STAT_JA_FULL).filter(k => (x.before[k] || 0) !== (x.set[k] || 0)).map(k => {
       const value = x.set[k] || 0, delta = value - (x.before[k] || 0);
-      return `${STAT_JA[k]} ${delta > 0 ? '+' : ''}${delta} (→${value > 0 ? '+' : ''}${value})`;
+      return `${STAT_JA_FULL[k]} ${delta > 0 ? '+' : ''}${delta} (→${value > 0 ? '+' : ''}${value})`;
     });
     return `${x.side === 'me' ? '自分' : '相手'}の${speciesName(buildOf(b, x.side, x.mon).species)}: ${diffs.join('、')}`;
   }).join(' / ');
@@ -873,7 +872,7 @@ function jaNameMaps() {
   jaMaps = {
     item: byJa(dex.items, itemName),
     ability: byJa(dex.abilities, abilityName),
-    status: rev(STATUS_JA), stat: rev(STAT_JA), flag: rev(FLAG_JA),
+    status: rev(STATUS_JA), stat: rev(STAT_JA_FULL), flag: rev(FLAG_JA),
     weather: rev(WEATHER_JA), terrain: rev(TERRAIN_JA),
   };
   return jaMaps;
