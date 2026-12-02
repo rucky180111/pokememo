@@ -2,12 +2,12 @@
 import {dex} from './dex.js';
 import {calcDamage, finalSpeed, currentSpecies, currentAbility, defaultHits, newCond, movePriority, grounded} from './calc.js';
 import {oppView, oppCond, speedOutlook} from './assume.js';
-import {condOf, buildOf, other, faintedCount, totalFainted, defaultAbilityResolver} from './battle.js';
+import {condOf, buildOf, other, faintedCount, totalFainted, defaultAbilityResolver, WEATHER_ABILITY, TERRAIN_ABILITY} from './battle.js';
 import {fitBuild} from './estimate.js';
-
-const WEATHER_ABILITY = {drizzle: 'Rain', drought: 'Sun', sandstream: 'Sand', snowwarning: 'Snow'};
-const TERRAIN_ABILITY = {electricsurge: 'Electric', grassysurge: 'Grassy', psychicsurge: 'Psychic', mistysurge: 'Misty'};
-const NO_INTIMIDATE = new Set(['clearbody', 'whitesmoke', 'hypercutter', 'innerfocus', 'owntempo', 'oblivious', 'scrappy', 'mirrorarmor']);
+// いかくで「本人のこうげきが下がらない」特性。battle.js の NO_INTIMIDATE (いかく自体を無効化する特性)
+// とは意味が違う: ミラーアーマーは無効化ではなく反射なので battle.js 側では別処理だが、
+// ここ (本人のランク変化の予測) では下がらない点だけが問題になるため含める。
+const NO_INTIMIDATE_DROP = new Set(['clearbody', 'whitesmoke', 'hypercutter', 'innerfocus', 'owntempo', 'oblivious', 'scrappy', 'mirrorarmor']);
 
 /**
  * 盤面計算の共通コンテキスト。
@@ -101,7 +101,7 @@ export function moveState(b, atkSide, atkIdx, defSide, defIdx, moveId) {
 const aliveActives = (b, side) => b.state.sides[side].active.filter(i => i != null && !condOf(b, side, i)?.fainted);
 
 function intimidateDelta(ab) {
-  if (NO_INTIMIDATE.has(ab)) return {};
+  if (NO_INTIMIDATE_DROP.has(ab)) return {};
   if (ab === 'contrary' || ab === 'guarddog' || ab === 'defiant') return {atk: 1};
   if (ab === 'competitive') return {atk: -1, spa: 2};
   if (ab === 'rattled') return {atk: -1, spe: 1};

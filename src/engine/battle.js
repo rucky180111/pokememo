@@ -2,7 +2,7 @@
 // UI から独立した純粋なロジックで、tests/ から直接検証する。
 import {TYPE_JA} from './dex.js';
 import {dex, megaFormeFor, speciesName, moveName, abilityName, statsOf} from './dex.js';
-import {newCond, emptyBoosts, currentSpecies, typesOf, BOOST_KEYS, grounded} from './calc.js';
+import {newCond, emptyBoosts, currentSpecies, typesOf, BOOST_KEYS, grounded, WEATHER_JA} from './calc.js';
 import moveEffects from '../generated/move-effects.json' with {type: 'json'};
 
 export const UNDO_DEPTH = 6;
@@ -121,9 +121,10 @@ const defaultAbilityResolver = (b, side, i) => {
 
 export const WEATHER_ABILITY = {drizzle: 'Rain', drought: 'Sun', sandstream: 'Sand', snowwarning: 'Snow'};
 export const TERRAIN_ABILITY = {electricsurge: 'Electric', grassysurge: 'Grassy', psychicsurge: 'Psychic', mistysurge: 'Misty'};
-const WEATHER_JA = {Sun: 'はれ', Rain: 'あめ', Sand: 'すなあらし', Snow: 'ゆき'};
+// フィールドの正式名 (ログ用)。calc.js の TERRAINS は UI 用の短縮形 (エレキ等) で表示文字列が違うため別管理。
 const TERRAIN_JA = {Electric: 'エレキフィールド', Grassy: 'グラスフィールド', Misty: 'ミストフィールド', Psychic: 'サイコフィールド'};
-const STAT_JA = {atk: 'こうげき', def: 'ぼうぎょ', spa: 'とくこう', spd: 'とくぼう', spe: 'すばやさ'};
+// ランク変化のログ等に使う能力の正式名。dex.js の STAT_JA (['H','A',...] の短縮ラベル配列) とは別物。
+export const STAT_JA_FULL = {atk: 'こうげき', def: 'ぼうぎょ', spa: 'とくこう', spd: 'とくぼう', spe: 'すばやさ'};
 
 const NO_DROP = new Set(['clearbody', 'whitesmoke']); // 相手からの能力ダウンを受けない
 const NO_INTIMIDATE = new Set(['clearbody', 'whitesmoke', 'hypercutter', 'innerfocus', 'owntempo', 'oblivious', 'scrappy']);
@@ -196,7 +197,7 @@ export function applyBoosts(b, side, i, changes, {fromOpp = false, log = [], res
     cond.boosts[k] = after;
     if (after > before) ups[k] = after - before;
     if (after < before && fromOpp) dropped = true;
-    log.push(`${who}の${STAT_JA[k]} ${after - before > 0 ? '+' : ''}${after - before} (→${after > 0 ? '+' : ''}${after})`);
+    log.push(`${who}の${STAT_JA_FULL[k]} ${after - before > 0 ? '+' : ''}${after - before} (→${after > 0 ? '+' : ''}${after})`);
   }
   if (dropped && ab === 'defiant') applyBoosts(b, side, i, {atk: 2}, {log, resolveAbility: () => ''});
   // びんじょう: 相手の能力が上がると、自分も同じだけ上がる
