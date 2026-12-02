@@ -893,14 +893,6 @@ select.pl-dd { appearance: none; -webkit-appearance: none; padding-right: 22px; 
   .play-side.me { order: 2; }
   .play-center { order: 3; }
 }
-@media (min-width: 1000px) {
-  .pl-act.move { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; }
-  .pl-act.move > * { grid-column: 1 / -1; }
-  .pl-act.move > .pa-h { grid-column: 1; }
-  .pl-act.move > .pa-predictions { grid-column: 2; grid-row: 1; }
-  .pl-act.move > .pa-predictions[open] { grid-column: 1 / -1; grid-row: auto; }
-  .pl-act.move > .step-range { grid-column: 2; }
-}
 @media (max-width: 420px) {
   .arena-turnbar .tb-status { flex-basis: 100%; }
   .arena-turnbar .tb-auto { display: none; }
@@ -936,21 +928,45 @@ select.pl-dd { appearance: none; -webkit-appearance: none; padding-right: 22px; 
 .pl-head .pl-swap { width: 30px; height: 32px; font-size: 19px; }
 .pl-head .pl-bmon img { width: 26px; height: 26px; }
 .pl-head .pl-empty { padding: 6px; }
-.pl .pl-lower { display: grid; grid-template-columns: minmax(100px, 33%) minmax(0, 1fr); gap: 6px; align-items: start; }
-.pl-move-column, .pl-action-column { min-width: 0; }
+/* 技・ダメ計タブの構成 (NGのスケッチ): 上段は左に技を縦4つ・右に入力欄 (予測の最小/最大
+   ボタンと結果チップ)、下段は両カラムにまたがる全幅ストリップに残りHPの横長バーと記録を置く */
+.pl .pl-lower { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; gap: 6px; min-height: 0; }
+.pl-lower-top { display: grid; grid-template-columns: minmax(100px, 33%) minmax(0, 1fr); gap: 6px; min-height: 0; align-items: stretch; }
+.pl-move-column, .pl-action-column { min-width: 0; min-height: 0; }
 .pl .pl-moves { grid-template-columns: minmax(0, 1fr); gap: 4px; }
-.pl .pl-mv { min-height: 36px; }
+.pl .pl-mv { min-height: 44px; }
 .pl-move-column .pl-suggestions { display: block; margin-top: 5px; }
 .pl-move-column .pl-suggestions > span { display: block; margin-bottom: 3px; }
 .pl-move-column .pl-suggestions .chips { display: flex; flex-direction: column; align-items: stretch; }
 .pl-move-column .pl-suggestions .chip { text-align: left; white-space: normal; }
 .pl .pl-act.move { display: flex; flex-direction: column; align-items: stretch; }
+/* 下段ストリップ: HPバーと記録はタブの最下部に固定され、右カラムがスクロールしても見え続ける */
+.pl-act-bottom { gap: 4px; }
+.pl-act-bottom .pa-record { margin-top: 0; }
+.pa-bottom-opts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pa-bottom-opts .pa-faint { margin-left: auto; }
+/* 下段のHP入力は盤面のHPバーと同じ見た目の横長バーにする (太いレールと大きなつまみ) */
+.pl-act-bottom .hp-control { padding: 5px 8px 3px; }
+.pl-act-bottom .hp-control .step-range.rail-only { min-height: 32px; }
+.pl-act-bottom .hp-control .step-track input[type=range] { -webkit-appearance: none; appearance: none; height: 32px; min-height: 32px; background: transparent; accent-color: auto; cursor: pointer; }
+.pl-act-bottom .hp-control .step-track input[type=range]::-webkit-slider-runnable-track { height: 16px; border-radius: 8px; background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--border); }
+.pl-act-bottom .hp-control .step-track input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height: 26px; margin-top: -5px; border-radius: 50%; background: var(--accent); border: 2.5px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+.pl-act-bottom .hp-control .step-track input[type=range]::-moz-range-track { height: 16px; border-radius: 8px; background: var(--surface); border: 1.5px solid var(--border); }
+.pl-act-bottom .hp-control .step-track input[type=range]::-moz-range-thumb { width: 24px; height: 24px; border-radius: 50%; background: var(--accent); border: 2.5px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+/* ダブル (1サイドに2パネル) はパネルが低く、上段+下段を固定配置すると潰れるため、
+   盤面では下段ごと縦スクロールにし、記録ボタンだけ sticky で常時見せる (従来の可視性を維持) */
+.play-side:has(> .pl + .pl) .pl-moves { grid-template-rows: repeat(4, minmax(0, 1fr)); height: 100%; }
+.play-side:has(> .pl + .pl) .pl-mv { min-height: 0; }
+.board-workspace .play-side:has(> .pl + .pl) .pl-lower { display: flex; flex-direction: column; overflow-y: auto; }
+.board-workspace .play-side:has(> .pl + .pl) .pl-lower-top { flex: none; }
+.board-workspace .play-side:has(> .pl + .pl) .pl-act-bottom { flex: none; }
+.board-workspace .play-side:has(> .pl + .pl) .pl-action-column { overflow-y: visible; }
 .pl-action-column .pl-act { min-height: 156px; }
 .pl-action-column .pl-act.hint-box { min-height: 156px; }
 .pl-action-column .btnrow .btn { padding: 4px 7px; font-size: 12px; }
 .pl-action-column .chips { gap: 3px; }
 .pl-action-column .chip.sm, .pl-action-column .toggle.sm { padding: 2px 5px; font-size: 12px; }
-.pl-action-column .step-range { grid-template-columns: 28px minmax(0, 1fr) 28px; gap: 3px; }
+.pl-lower .chip.sm, .pl-lower .toggle.sm { padding: 2px 5px; font-size: 12px; }
 @media (max-width: 420px) {
   .battle > .tabs button { font-size: 13px; padding: 7px 4px; }
   .pl-name { font-size: 14px; }
@@ -1049,7 +1065,8 @@ button, input, select, summary, .pl-hp { touch-action: manipulation; }
   .board-workspace .pl-tabpage.moves.open { overflow: hidden; }
   .board-workspace .pl-tabpage.moves .pl-lower { height: 100%; min-height: 0; align-items: stretch; }
   .board-workspace .pl-action-column { overflow-y: auto; min-height: 0; scrollbar-gutter: stable; }
-  .board-workspace .pa-row { padding: 3px 8px; }
+  .board-workspace .pa-row { padding: 2px 8px; }
+  .board-workspace .pa-prediction-title { margin: 1px 0; }
   .board-workspace .play-side .pl { flex: 1 1 auto; min-height: 0; }
   .board-workspace .play-center { min-width: 0; min-height: 0; }
   .board-workspace .play-center-col { height: 100%; max-height: 100%; overflow-y: auto; }
@@ -1058,14 +1075,10 @@ button, input, select, summary, .pl-hp { touch-action: manipulation; }
   .board-workspace .pl-head, .board-workspace .pl-info { overflow: auto; }
   .board-workspace .pl-tabpage.open { flex: 1 1 auto; min-height: 0; }
   .board-workspace .pl-tabpage.stats.open, .board-workspace .pl-tabpage.trend.open { overflow-y: auto; }
-  .board-workspace .pl-act.move > * { order: 6; flex-shrink: 0; }
-  .board-workspace .pl-act.move > .pa-h { order: 0; }
-  .board-workspace .pl-act.move > .pa-outcomes { order: 1; }
-  .board-workspace .pl-act.move > .toggle { order: 5; }
-  .board-workspace .pl-act.move > .step-range { order: 3; }
-  .board-workspace .pl-act.move > .btnrow { order: 5; }
-  .board-workspace .pl .pl-moves { grid-template-rows: repeat(4, 44px); }
-  .board-workspace .pl .pl-mv { height: 44px; }
+  /* 技ボタンは上段の高さいっぱいに均等配置し、下段ストリップが伸びても潰れないようにする */
+  .board-workspace .pl .pl-moves { grid-template-rows: repeat(4, minmax(0, 1fr)); height: 100%; }
+  .board-workspace .pl .pl-mv { height: auto; min-height: 0; }
+  .board-workspace .play-side:has(> .pl + .pl) .pl-mv { height: auto; }
   .board-workspace .pl-head .pl-bmon { width: 26px; }
   .board-workspace .pl-name { font-size: 14px; }
 }
@@ -1231,14 +1244,10 @@ button, input, select, summary, .pl-hp { touch-action: manipulation; }
 /* 任意の観測値と、1つの主操作を近づける。GOV.UK / WCAGの調査: DESIGN_REVIEW.md */
 .pa-quick-fields{display:flex;flex-direction:column;gap:4px;min-width:0}
 .pa-quick-fields .pa-unknown{font-size:10px;line-height:1.3}
-.pl-action-column .pa-record{position:sticky;bottom:0;top:0;z-index:3;background:var(--surface);margin:0;padding:0}
-.pl-action-column .pa-record .btn{min-height:44px;font-size:14px;font-weight:700}
+.pl-lower .pa-record{position:sticky;bottom:0;z-index:3;background:var(--surface);margin:0;padding:0}
+.pl-lower .pa-record .btn{min-height:44px;font-size:14px;font-weight:700}
 .quick-correction>.btn{min-height:44px;min-width:44px}
 .quick-correction input{min-height:44px;max-width:90px}
-@media(min-width:980px){
- .board-workspace .pl-act.move>.pa-quick-fields{order:2}
- .board-workspace .pl-act.move>.pa-record{order:4}
-}
 /* 候補だけをスクロールし、入力済みの6体と検索欄は常に残す。 */
 .sheet.tall>.sheet-head{flex-shrink:0}
 .sheet.tall>.sheet-body{display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden}
@@ -1256,19 +1265,16 @@ button, input, select, summary, .pl-hp { touch-action: manipulation; }
 .pl-action-column .pl-suggestions>span{display:block;font-size:10px;margin-bottom:4px}
 .pl-action-column .pl-suggestions .chip small{font-size:9px;color:var(--muted)}
 /* 数値・単位・1ずつ調整を同じ行にまとめ、HPの基本入力をスクロールの先に置かない。 */
-.pl-action-column .pa-quick-fields{gap:3px}
-.pl-action-column .pa-quick-fields .pa-unknown{display:none}
-.pl-action-column .pa-h{min-height:24px;margin:0}
-.pl-action-column .pa-outcomes{margin:0;flex-wrap:nowrap}
-.pl-action-column .pa-outcomes .chip,.pl-action-column .pa-outcomes .toggle{min-height:26px;font-size:11px;white-space:nowrap}
+.pl-lower .pa-quick-fields{gap:3px}
+.pl-lower .pa-quick-fields .pa-unknown{display:none}
+.pl-lower .pa-h{min-height:24px;margin:0}
+.pl-lower .pa-outcomes{margin:0;flex-wrap:nowrap}
+.pl-lower .pa-outcomes .chip,.pl-lower .pa-outcomes .toggle{min-height:26px;font-size:11px;white-space:nowrap}
 .step-range.rail-only{grid-template-columns:minmax(0,1fr);min-height:24px}
-.pl-action-column .pa-faint{align-self:flex-start}
-@media(min-width:980px){
- .board-workspace .pl-act.move>.pa-faint{order:5}
-}
-.pl-action-column .pl-act.move{padding:0;gap:2px;border:0;background:transparent}
-.pl-action-column .pl-act.move .pa-h .btn{min-height:24px;padding:0 4px;font-size:11px}
-.pl-action-column .pa-quick-fields input::placeholder{font-size:14px;font-weight:400;color:var(--muted)}
+.pl-lower .pa-faint{align-self:flex-start}
+.pl-lower .pl-act.move{padding:0;gap:2px;border:0;background:transparent}
+.pl-lower .pl-act.move .pa-h .btn{min-height:24px;padding:0 4px;font-size:11px}
+.pl-lower .pa-quick-fields input::placeholder{font-size:14px;font-weight:400;color:var(--muted)}
 @media(min-width:980px) and (max-height:800px){
  /* 背の低い横画面では見出し周りだけ詰める (盤面の高さ自体は .play の dvh 計算で追随する) */
  .board-workspace .pl-info .pl-dd{min-height:24px}
@@ -1308,15 +1314,14 @@ button, input, select, summary, .pl-hp { touch-action: manipulation; }
 .entry-notice .chips { gap:4px; }
 .entry-notice .chip { min-height:36px; touch-action:manipulation; }
 .pl-action-column .quick-correct { min-height: 44px; width: 100%; white-space: normal; }
-.pa-switch { order:5; padding:4px 0; font-size:11px; }
+.pa-switch { padding:4px 0; font-size:11px; }
 .pa-switch>div { display:flex; flex-wrap:wrap; gap:4px; }
 .pa-switch .btn { display:flex; align-items:center; gap:3px; min-height:44px; padding:3px 6px; touch-action:manipulation; }
-.pl-action-column .pa-quick-fields .pa-sash { min-height:44px; width:100%; padding:4px; color:var(--text); border:1px solid var(--accent); touch-action:manipulation; }
+.pl-lower .pa-quick-fields .pa-sash { min-height:44px; width:100%; padding:4px; color:var(--text); border:1px solid var(--accent); touch-action:manipulation; }
 .pa-sash.on { background:var(--accent-soft); color:var(--accent); font-weight:700; }
 .pl-mv, .pl-suggestions button, .pa-outcomes button { touch-action:manipulation; }
-.pl-action-column .pa-record .pa-sash { min-height:44px; flex:1; padding:4px; font-size:12px; touch-action:manipulation; }
-.pl-action-column .pa-record .primary { flex:1; }
-.pl-act.move>.pa-switch { order:3; }
+.pl-lower .pa-record .pa-sash { min-height:44px; flex:1; padding:4px; font-size:12px; touch-action:manipulation; }
+.pl-lower .pa-record .primary { flex:1; }
 
 /* HPの全入力で同じ数値・レールを使う。旧数値欄のCSSをレールへ適用しない。 */
 .hp-control { min-width:0; padding:3px 4px 0; border:1px solid var(--border); border-radius:7px; background:var(--surface2); }
@@ -1334,12 +1339,6 @@ button, input, select, summary, .pl-hp { touch-action: manipulation; }
 .quick-correction .hp-control { margin:10px 0; }
 .edit-self-hp { display:flex; flex-direction:column; gap:6px; padding:8px 0; }
 @media(max-width:979px){
- .pl-act.move>* { order:6; }
- .pl-act.move>.pa-h { order:0; }
- .pl-act.move>.pa-outcomes { order:1; }
- .pl-act.move>.pa-quick-fields { order:2; }
- .pl-act.move>.pa-switch { order:3; }
- .pl-act.move>.pa-record { order:4; position:static; }
  .arena-turnbar { position:static; }
  html { scroll-padding-bottom:calc(var(--nav-h) + 16px); }
  .hp-control { scroll-margin-block:70px; }

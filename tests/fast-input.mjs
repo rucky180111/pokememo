@@ -63,10 +63,12 @@ try {
     check(await hp.inputValue(), '', 'ログの確認・取消後も入力中の技を保持');
     await mine.getByRole('tab', {name:'技・ダメ計', exact:true}).click();
     const moves = await mine.locator('.pl-moves .pl-mv').evaluateAll(els => els.map(el => {const r = el.getBoundingClientRect();return {x:r.x,y:r.y};}));
-    check(moves.every((r,i) => !i || (r.x === moves[0].x && r.y > moves[i-1].y)), true, '技4枠を縦に並べる');
+    check(moves.length === 4 && moves[0].x === moves[1].x && moves[1].x === moves[2].x && moves[2].x === moves[3].x && moves[0].y < moves[1].y && moves[1].y < moves[2].y && moves[2].y < moves[3].y, true, '技4枠を左に縦1列で並べる');
     const moveBox = await mine.locator('.pl-moves').boundingBox();
     const actionBox = await mine.locator('.pl-action-column').boundingBox();
-    check(actionBox.x >= moveBox.x + moveBox.width, true, '技の右側に行動記録欄を配置');
+    check(actionBox.x >= moveBox.x + moveBox.width - 1, true, '行動記録欄は技の右側に配置');
+    const bottomBox = await mine.locator('.pl-act-bottom').boundingBox();
+    check(bottomBox.y >= moveBox.y + moveBox.height - 1 && Math.abs(bottomBox.x - moveBox.x) <= 2 && bottomBox.width > moveBox.width, true, 'HPバーと記録は両カラムにまたがる全幅で最下部に配置');
     check(await mine.locator('.pl-head .pl-bench').count(), 1, '交代アイコンは名前と同じヘッダー内');
     check(await page.locator('.battle > .tabs').getByRole('tab').count(), 5, '機能のタブを1段に統合');
     check(await page.locator('.arena-tabs').count(), 0, '重複した盤面切り替えをなくす');
