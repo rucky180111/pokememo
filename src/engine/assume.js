@@ -92,13 +92,14 @@ export function oppView(opp, usage, ctx = {}) {
     spreadSource = `使用率${Math.min(as.idx || 0, spreads.length - 1) + 1}位`;
   }
 
-  // 持ち物
+  // 持ち物 (観測で否定された持ち物は候補から外す)
+  const notIt = new Set(opp.itemNot || []);
   let item = opp.item || '', itemGuess = false;
   if (!itemKnown) {
     itemGuess = true;
     if (megaForme) item = dex.species[megaForme]?.stone || '';
     else {
-      const cands = (baseEntry?.it || []).filter(([id]) => !(ctx.megaBlocked && dex.items[id]?.ms) && !ctx.takenItems?.has(id));
+      const cands = (baseEntry?.it || []).filter(([id]) => !notIt.has(id) && !(ctx.megaBlocked && dex.items[id]?.ms) && !ctx.takenItems?.has(id));
       item = cands[0]?.[0] || '';
     }
   }
@@ -141,7 +142,7 @@ export function oppView(opp, usage, ctx = {}) {
     itemKnown, itemGuess, abilityGuess,
     spreadSource, spreadRate, spreads,
     moves,
-    items: itemKnown ? [[opp.item, 1]] : renorm(itemRates(entries, opp.species, null).filter(([id]) => !ctx.takenItems?.has(id) && !(ctx.megaBlocked && dex.items[id]?.ms))),
+    items: itemKnown ? [[opp.item, 1]] : renorm(itemRates(entries, opp.species, null).filter(([id]) => !notIt.has(id) && !ctx.takenItems?.has(id) && !(ctx.megaBlocked && dex.items[id]?.ms))),
     abilities: opp.ability ? [[opp.ability, 1]] : abRates,
     usage: variant?.u ?? null,
     // 通常の姿とメガの集計を合算した値 (使用率 = パーティ採用率、lead = 全初手に占める割合)

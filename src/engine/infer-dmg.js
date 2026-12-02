@@ -14,7 +14,7 @@ const NATURE_FOR = {
   def: {up: 'Bold', down: 'Hasty'}, spd: {up: 'Calm', down: 'Naive'},
 };
 export const natureOf = (stat, mod) => (mod > 1 ? NATURE_FOR[stat].up : mod < 1 ? NATURE_FOR[stat].down : 'Serious');
-const TYPE_ITEM = {Normal: 'silkscarf', Fire: 'charcoal', Water: 'mysticwater', Electric: 'magnet', Grass: 'miracleseed', Ice: 'nevermeltice', Fighting: 'blackbelt', Poison: 'poisonbarb',
+export const TYPE_ITEM = {Normal: 'silkscarf', Fire: 'charcoal', Water: 'mysticwater', Electric: 'magnet', Grass: 'miracleseed', Ice: 'nevermeltice', Fighting: 'blackbelt', Poison: 'poisonbarb',
   Ground: 'softsand', Flying: 'sharpbeak', Psychic: 'twistedspoon', Bug: 'silverpowder', Rock: 'hardstone', Ghost: 'spelltag', Dragon: 'dragonfang', Dark: 'blackglasses', Steel: 'metalcoat', Fairy: 'fairyfeather'};
 const VISIBLE_DEF_ITEM = id => /berry$/.test(id || '') || id === 'focussash' || id === 'focusband';
 
@@ -27,7 +27,7 @@ function hypotheses(base, speciesId, moveId, role, opts) {
   const mv = dex.moves[moveId];
   let items = [base.item || ''];
   if (opts.itemUnknown) {
-    if (role === 'atk') items = ['', base.item, 'lifeorb', mv.c === 'P' ? 'muscleband' : 'wiseglasses', TYPE_ITEM[mv.t], 'expertbelt', mv.t === 'Normal' ? 'normalgem' : null];
+    if (role === 'atk') items = ['', base.item, 'lifeorb', mv.c === 'P' ? 'muscleband' : 'wiseglasses', TYPE_ITEM[mv.t], 'expertbelt', mv.t === 'Normal' ? 'normalgem' : null].filter(x => !(opts.itemNot || []).includes(x));
     // 受ける側の実やタスキは発動すれば画面に出るので、報告がなければ「発動する持ち物ではない」
     else {
       items = ['', VISIBLE_DEF_ITEM(base.item) ? null : base.item];

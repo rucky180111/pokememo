@@ -10,10 +10,12 @@ import {WEATHERS, TERRAINS, STATUSES, BOOST_KEYS, currentSpecies, currentAbility
 import {condOf, buildOf, other, turnNumber, PIVOT_MOVES, faintedCount, pickCount, defaultAbilityResolver} from '../engine/battle.js';
 import {attackTable} from '../engine/board.js';
 import {damageRange} from '../engine/damage-range.js';
-import {ENTRY_ABILITIES, HIT_ABILITIES, hitAbilityAction, confirmAbility, confirmItem, revealIllusion, addAct, addEvent, openTurn, residualCandidates, expiryCandidates, finishTurn, undoPlan, undoLast, correctActHP, canReplay, dispOf, ppLeft, sideDone, FORCE_MOVES, EJECT_JA, RECOIL, HALF_RECOIL, DRAIN} from '../engine/flow.js';
+import {worstCaseWarnings} from '../engine/worst-case.js';
+import {ENTRY_ABILITIES, HIT_ABILITIES, hitAbilityAction, confirmAbility, confirmItem, revealIllusion, addAct, addEvent, openTurn, residualCandidates, expiryCandidates, effectLeft, finishTurn, undoPlan, undoLast, correctActHP, canReplay, dispOf, ppLeft, sideDone, FORCE_MOVES, EJECT_JA, RECOIL, HALF_RECOIL, DRAIN} from '../engine/flow.js';
 import {speedOutlook} from '../engine/assume.js';
 import {inferenceChips} from '../engine/estimate.js';
 import {panelTendency} from '../engine/tendency.js';
+import {knownFacts} from '../engine/infer-negative.js';
 import {finalSpeed} from '../engine/calc.js';
 import {Picker, Sheet, Seg, Toggle, TypeChip, Sprite, Confirm, cx, fmtPct, rate} from './common.jsx';
 import {OppStatTable} from './arena.jsx';
@@ -205,7 +207,13 @@ export function FieldBar({battle, mut, usage}) {
   const f = battle.state.field;
   const W = Object.fromEntries(WEATHERS), T = Object.fromEntries(TERRAINS);
   const now = turnNumber(battle);
-  const age = k => (f[k] && f.since?.[k] != null ? <small class="muted"> {Math.max(1, now - f.since[k] + 1)}T目</small> : null);
+  // 残りターン (持続が未確定のものは延長の可能性を ? で示す)
+  const left = k => {
+    const e = effectLeft(battle, k);
+    return e ? <small class="muted" title={e.known ? undefined : '起こしたポケモンの持ち物が未判明のため、延長の可能性があります'}> あと{e.left}ターン{e.known ? '' : '?'}</small> : null;
+  };
+  // 延長できない固定5ターンのもの (トリックルーム・じゅうりょく)
+  const fixedLeft = k => (f[k] && f.since?.[k] != null ? <small class="muted"> あと{Math.max(1, 5 - (now - f.since[k]))}ターン</small> : null);
   const change = (key, value) => {
     if (f[key] !== value) mut?.(b => addEvent(b, {kind:'field',side:'me',key,value}, usage));
   };
@@ -213,19 +221,19 @@ export function FieldBar({battle, mut, usage}) {
     <div class="pl-field">
       <span class="tag strong">{now}ターン目</span>
       <div class="field-editor">
-        <label class="field-weather field-select">{({Rain:'☔', Sun:'☀', Sand:'◌', Snow:'❄'})[f.weather] || ''} 天候 <b class={cx(f.weather && 'on')}>{W[f.weather || '']}</b>{age('weather')}<span aria-hidden="true">▾</span>
+        <label class="field-weather field-select">{({Rain:'☔', Sun:'☀', Sand:'◌', Snow:'❄'})[f.weather] || ''} 天候 <b class={cx(f.weather && 'on')}>{W[f.weather || '']}</b>{left('weather')}<span aria-hidden="true">▾</span>
           <select aria-label="天候を変更" value={f.weather || ''} disabled={!mut} onChange={e => change('weather',e.currentTarget.value)}>{WEATHERS.map(([id,label]) => <option value={id}>{label}</option>)}</select>
         </label>
         {mut && f.weather && <button class="field-clear" aria-label="天候を解除" onClick={() => change('weather','')}>×</button>}
       </div>
       <div class="field-editor">
-        <label class="field-terrain field-select">{({Grassy:'🌿', Electric:'⚡', Psychic:'🔮', Misty:'☁'})[f.terrain] || ''} フィールド <b class={cx(f.terrain && 'on')}>{f.terrain ? `${T[f.terrain]}フィールド` : 'なし'}</b>{age('terrain')}<span aria-hidden="true">▾</span>
+        <label class="field-terrain field-select">{({Grassy:'🌿', Electric:'⚡', Psychic:'🔮', Misty:'☁'})[f.terrain] || ''} フィールド <b class={cx(f.terrain && 'on')}>{f.terrain ? `${T[f.terrain]}フィールド` : 'なし'}</b>{left('terrain')}<span aria-hidden="true">▾</span>
           <select aria-label="フィールドを変更" value={f.terrain || ''} disabled={!mut} onChange={e => change('terrain',e.currentTarget.value)}>{TERRAINS.map(([id,label]) => <option value={id}>{id ? `${label}フィールド` : label}</option>)}</select>
         </label>
         {mut && f.terrain && <button class="field-clear" aria-label="フィールドを解除" onClick={() => change('terrain','')}>×</button>}
       </div>
-      {f.trickRoom && <span class="tag accent">トリックルーム{age('trickRoom')}</span>}
-      {f.gravity && <span class="tag accent">じゅうりょく</span>}
+      {f.trickRoom && <span class="tag accent">トリックルーム{fixedLeft('trickRoom')}</span>}
+      {f.gravity && <span class="tag accent">じゅうりょく{fixedLeft('gravity')}</span>}
       {f.magicRoom && <span class="tag accent">マジックルーム</span>}
       {f.wonderRoom && <span class="tag accent">ワンダールーム</span>}
     </div>
@@ -359,7 +367,7 @@ function PreviewView({side, to, battle, ctx, mut, usage, setSheet, benchControls
       </div>
       <HpBar side={side} mon={to} battle={battle} raw={raw} max={myMax} targeted={pred ? {r: pred} : null} mut={mut} usage={usage} />
       <div class="pl-tabbar" role="tablist" aria-label="プレビューの表示切り替え">
-        {[['stats', 'ステータス'], ['moves', '技・ダメ計'], ['trend', '傾向']].map(([k, label]) => (
+        {[['stats', 'ステータス'], ['moves', '技・ダメ計'], ['trend', '傾向'], ...(side === 'opp' ? [['facts', '判明']] : [])].map(([k, label]) => (
           <button type="button" role="tab" aria-selected={sec === k} class={cx('pl-tab', sec === k && 'on')} onClick={() => setSec(k)}>{label}</button>
         ))}
       </div>
@@ -382,8 +390,34 @@ function PreviewView({side, to, battle, ctx, mut, usage, setSheet, benchControls
       <div class={cx('pl-tabpage', 'trend', sec === 'trend' && 'open', sec !== 'trend' && 'closed')}>
         <TendencyPanel side={side} species={build.species} foeSpecies={foeSpecies} pastBattles={pastBattles} format={battle.format} />
       </div>
+      {side === 'opp' && (
+        <div class={cx('pl-tabpage', 'facts', sec === 'facts' && 'open', sec !== 'facts' && 'closed')}>
+          <FactsPanel opp={opp} view={view} sid={sid} raw={raw} />
+        </div>
+      )}
       <SideState battle={battle} side={side} raw={raw} isMega={!!dex.species[raw.forme]?.mega} abil={side === 'me' || build.ability ? currentAbility(build, raw) : ''} />
     </>
+  );
+}
+
+// 判明タブ: そのポケモンについてソフトが導出したことを、根拠つきで一覧にする。
+// 中身の要約は engine/infer-negative.js の knownFacts (既存の推定の再利用で、別の推定はしない)。
+function FactsPanel({opp, view, sid, raw}) {
+  const facts = useMemo(() => knownFacts(opp, view, sid, raw), [opp, view, sid, raw]);
+  const empty = !facts.confirmed.length && !facts.denied.length && !facts.progress.length;
+  if (empty) return <div class="pl-facts"><p class="hint">まだ何も判明していません。ダメージや行動順、起きた（起きなかった）出来事を記録すると、ここに自動でまとまります。</p></div>;
+  const section = (title, rows, render) => rows.length > 0 && (
+    <div class="pl-facts-sec" key={title}>
+      <h4>{title}</h4>
+      <ul>{rows.map((r, i) => <li key={i}>{render(r)}</li>)}</ul>
+    </div>
+  );
+  return (
+    <div class="pl-facts">
+      {section('確定したこと', facts.confirmed, r => <><span>{r.text}</span>{r.reason && <small class="muted">（{r.reason}）</small>}</>)}
+      {section('否定された候補', facts.denied, r => <><span>{r.text}</span>{r.reason && <small class="muted">（{r.reason}）</small>}</>)}
+      {section('絞り込みの途中経過', facts.progress, r => <span>{r}</span>)}
+    </div>
   );
 }
 
@@ -414,6 +448,23 @@ function SpeWarn({battle, mon}) {
   }, [battle.turns, mon]);
   if (!warn) return null;
   return <div class="pl-spewarn" role="alert">{SPE_WARN_TEXT[warn.kind] || '⚠ 想定外の行動順でした'}</div>;
+}
+
+// 受けの最悪ケース警告 (自分のパネルに出す)。
+// 相手の持ち物が未判明なとき、残りPtを攻撃に振り切り火力アップ持ち物を持っていたら
+// 落ちる技を、通常の予測では落ちないものだけ根拠つきで知らせる。判定は engine/worst-case.js。
+function WorstCaseWarn({battle, ctx, mon}) {
+  const warns = useMemo(() => worstCaseWarnings(ctx, mon), [ctx, mon]);
+  if (!warns.length) return null;
+  return (
+    <>
+      {warns.map(w => (
+        <div class="pl-spewarn" role="alert" key={`${w.oppIdx}:${w.move}`}>
+          ⚠ {nameOf(battle, 'opp', w.oppIdx)}が{w.stat === 'atk' ? '攻撃' : '特攻'}全振り＋{itemName(w.item)}の場合、{moveName(w.move)}で落ちる可能性があります
+        </div>
+      ))}
+    </>
+  );
 }
 
 // 登場時に発動する特性を持つ相手が場にいて、特性がまだ判明していないときの確認プロンプト。
@@ -560,6 +611,7 @@ function MonView({side, mon, battle, ctx, mut, usage, toast, act, setAct, target
       {side === 'opp' && <EntryAbilityPrompt battle={battle} mon={mon} raw={raw} species={actualSpecies} mut={mut} usage={usage} />}
       {side === 'opp' && <InferChips opp={opp} sid={currentSpecies(opp, raw)} />}
       {side === 'opp' && <SpeWarn battle={battle} mon={mon} />}
+      {side === 'me' && <WorstCaseWarn battle={battle} ctx={ctx} mon={mon} />}
 
       <HpBar side={side} mon={mon} battle={battle} raw={raw} max={myMax} targeted={targeted} mut={mut} usage={usage} />
       <div class="pl-conditions">
@@ -567,10 +619,10 @@ function MonView({side, mon, battle, ctx, mut, usage, toast, act, setAct, target
           <option value="">状態異常なし</option>{STATUS_OPTS.map(([id,label]) => <option value={id}>{label}</option>)}
         </select>
         <LateStatusInput battle={battle} side={side} mon={mon} mut={mut} usage={usage} toast={toast} />
-        {FLAGS.slice(0,3).map(([key,label]) => <button class={cx('chip sm',sd[key] && 'on')} aria-pressed={!!sd[key]} title={label} onClick={() => mut(b => addEvent(b,{kind:'side',side,key,value:!sd[key]},usage))}>{label}</button>)}
+        {FLAGS.slice(0,3).map(([key,label]) => { const lf = sd[key] ? effectLeft(battle, `${side}.${key}`) : null; return <button class={cx('chip sm',sd[key] && 'on')} aria-pressed={!!sd[key]} aria-label={label} title={label} onClick={() => mut(b => addEvent(b,{kind:'side',side,key,value:!sd[key]},usage))}>{label}{lf ? <small aria-hidden="true"> あと{lf.left}ターン{lf.known ? '' : '?'}</small> : null}</button>; })}
       </div>
       <div class="pl-tabbar" role="tablist" aria-label="パネルの表示切り替え">
-        {[['stats', 'ステータス'], ['moves', '技・ダメ計'], ['trend', '傾向']].map(([k, label]) => (
+        {[['stats', 'ステータス'], ['moves', '技・ダメ計'], ['trend', '傾向'], ...(side === 'opp' ? [['facts', '判明']] : [])].map(([k, label]) => (
           <button type="button" role="tab" aria-selected={sec === k} class={cx('pl-tab', sec === k && 'on')} onClick={() => setSecSel(k)}>{label}</button>
         ))}
       </div>
@@ -602,6 +654,11 @@ function MonView({side, mon, battle, ctx, mut, usage, toast, act, setAct, target
       <div class={cx('pl-tabpage', 'trend', sec === 'trend' && 'open', sec !== 'trend' && 'closed')}>
         <TendencyPanel side={side} species={build.species} foeSpecies={foeSpecies} pastBattles={pastBattles} format={battle.format} />
       </div>
+      {side === 'opp' && (
+        <div class={cx('pl-tabpage', 'facts', sec === 'facts' && 'open', sec !== 'facts' && 'closed')}>
+          <FactsPanel opp={opp} view={view} sid={currentSpecies(opp, raw)} raw={raw} />
+        </div>
+      )}
       <SideState battle={battle} side={side} raw={raw} isMega={isMega} abil={side === 'me' || buildOf(battle, side, mon).ability ? abil : ''} />
       {pick === 'item' && <Picker kind="items" title="相手の持ち物" allowClear clearLabel="不明に戻す" rank={view?.items?.length ? Object.fromEntries(view.items) : null} onClose={() => setPick(null)}
         filter={id => !dex.items[id].ms || !!dex.items[id].ms[opp.species]}
@@ -670,7 +727,7 @@ function SideState({battle, side, raw, isMega, abil}) {
   const sd = battle.state.sides[side];
   const tags = [];
   if (raw.status) tags.push(<span class="tag bad">{ST_JA[raw.status]}{statusNote(raw, abil)}</span>);
-  for (const [k, l] of FLAGS) if (sd[k]) tags.push(<span class="tag accent">{l}</span>);
+  for (const [k, l] of FLAGS) { if (!sd[k]) continue; const lf = ['reflect', 'lightScreen', 'auroraVeil'].includes(k) ? effectLeft(battle, `${side}.${k}`) : null; tags.push(<span class="tag accent">{l}{lf ? ` あと${lf.left}ターン${lf.known ? '' : '?'}` : ''}</span>); }
   if (sd.spikes > 0) tags.push(<span class="tag accent">まきびし×{sd.spikes}</span>);
   if (sd.tspikes > 0) tags.push(<span class="tag accent">どくびし×{sd.tspikes}</span>);
   if (sd.wish) tags.push(<span class="tag">ねがいごと</span>);
@@ -1111,6 +1168,7 @@ export function TurnBar({battle, ctx, mut, usage, toast, focusSide}) {
       {expiries.map(x => (
         <div class="tb-exp"><span>{x.label} 終わった?</span><Seg small value={exp[x.key] == null ? '' : exp[x.key] ? 'y' : 'n'} options={[['', '—'], ['y', '終わった'], ['n', '続く']]} onChange={v => setExp({...exp, [x.key]: v === '' ? null : v === 'y'})} /></div>
       ))}
+      {expiries.length > 0 && <p class="hint tb-exp-hint">5ターン目の確認です。「続く」を選ぶと、起こしたポケモンの持ち物が延長アイテムで確定し、8ターン目まで自動で数えます。持続が分かる効果は確認なしで自動的に終わります。</p>}
       {checkCount > 0 && <p class="tb-check-count">確認事項 {checkCount}件（任意・未入力でも終了できます）</p>}
       <button class="btn primary tb-end" disabled={!t || !doneMe || !doneOpp} onClick={() => end()}>ターン終了</button>
       {(!t || !doneMe || !doneOpp) && <button class="btn tb-skip" onClick={() => setSkip(true)}>未入力のまま次へ</button>}
