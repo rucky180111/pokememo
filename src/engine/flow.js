@@ -1592,7 +1592,7 @@ function simultaneousEntry(b, usage, side, mon, res) {
   const sThis = spd(side, mon), sOther = spd(os, om);
   for (const [map, setter, ja, label] of kinds) {
     if (!map[abThis] || !map[abOther] || map[abThis] === map[abOther]) continue;
-    if (sThis === sOther) { log.push(`同時に場に出た: 素早さが同じ見込みのため、${label}はどちらが残るか不確定 (違っていたら「その他の変化」で直してください)`); continue; }
+    if (sThis === sOther) { log.push(`同時に場に出た: 素早さが同じ見込みのため、${label}はどちらが残るか不確定 (違っていたら「変化を手動記録」で直してください)`); continue; }
     // いま出した側のほうが速い → 先に発動して、遅い側 (先に出してあった側) の特性で上書きされる
     if (sThis > sOther) {
       setter(b, map[abOther], {side: os, mon: om});

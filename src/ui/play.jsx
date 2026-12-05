@@ -210,28 +210,33 @@ export function FieldBar({battle, mut, usage}) {
   // 残りターン (持続が未確定のものは延長の可能性を ? で示す)
   const left = k => {
     const e = effectLeft(battle, k);
-    return e ? <small class="muted" title={e.known ? undefined : '起こしたポケモンの持ち物が未判明のため、延長の可能性があります'}> あと{e.left}ターン{e.known ? '' : '?'}</small> : null;
+    return e ? <small class="field-left" title={e.known ? undefined : '起こしたポケモンの持ち物が未判明のため、延長の可能性があります'}>あと{e.left}ターン{e.known ? '' : '?'}</small> : null;
   };
   // 延長できない固定5ターンのもの (トリックルーム・じゅうりょく)
-  const fixedLeft = k => (f[k] && f.since?.[k] != null ? <small class="muted"> あと{Math.max(1, 5 - (now - f.since[k]))}ターン</small> : null);
+  const fixedLeft = k => (f[k] && f.since?.[k] != null ? <small class="field-left">あと{Math.max(1, 5 - (now - f.since[k]))}ターン</small> : null);
   const change = (key, value) => {
     if (f[key] !== value) mut?.(b => addEvent(b, {kind:'field',side:'me',key,value}, usage));
   };
+  // ラベルは小さく、値が主役。なしのときは全体を弱くする
+  const editor = (key, label, icon, value) => (
+    <div class={cx('field-editor', f[key] && 'on')}>
+      <label class={`field-${key} field-select`}>
+        <span class="field-label">{label}</span>
+        <span class="field-value">{icon && <span aria-hidden="true">{icon} </span>}{value}</span>
+        {left(key)}
+        <span class="field-caret" aria-hidden="true">▾</span>
+        <select aria-label={`${label}を変更`} value={f[key] || ''} disabled={!mut} onChange={e => change(key, e.currentTarget.value)}>
+          {(key === 'weather' ? WEATHERS : TERRAINS).map(([id, l]) => <option value={id}>{key === 'terrain' && id ? `${l}フィールド` : l}</option>)}
+        </select>
+      </label>
+      {mut && f[key] && <button class="field-clear" aria-label={`${label}を解除`} onClick={() => change(key, '')}>×</button>}
+    </div>
+  );
   return (
     <div class="pl-field">
       <span class="tag strong">{now}ターン目</span>
-      <div class="field-editor">
-        <label class="field-weather field-select">{({Rain:'☔', Sun:'☀', Sand:'◌', Snow:'❄'})[f.weather] || ''} 天候 <b class={cx(f.weather && 'on')}>{W[f.weather || '']}</b>{left('weather')}<span aria-hidden="true">▾</span>
-          <select aria-label="天候を変更" value={f.weather || ''} disabled={!mut} onChange={e => change('weather',e.currentTarget.value)}>{WEATHERS.map(([id,label]) => <option value={id}>{label}</option>)}</select>
-        </label>
-        {mut && f.weather && <button class="field-clear" aria-label="天候を解除" onClick={() => change('weather','')}>×</button>}
-      </div>
-      <div class="field-editor">
-        <label class="field-terrain field-select">{({Grassy:'🌿', Electric:'⚡', Psychic:'🔮', Misty:'☁'})[f.terrain] || ''} フィールド <b class={cx(f.terrain && 'on')}>{f.terrain ? `${T[f.terrain]}フィールド` : 'なし'}</b>{left('terrain')}<span aria-hidden="true">▾</span>
-          <select aria-label="フィールドを変更" value={f.terrain || ''} disabled={!mut} onChange={e => change('terrain',e.currentTarget.value)}>{TERRAINS.map(([id,label]) => <option value={id}>{id ? `${label}フィールド` : label}</option>)}</select>
-        </label>
-        {mut && f.terrain && <button class="field-clear" aria-label="フィールドを解除" onClick={() => change('terrain','')}>×</button>}
-      </div>
+      {editor('weather', '天候', ({Rain:'☔', Sun:'☀', Sand:'◌', Snow:'❄'})[f.weather], W[f.weather || ''])}
+      {editor('terrain', 'フィールド', ({Grassy:'🌿', Electric:'⚡', Psychic:'🔮', Misty:'☁'})[f.terrain], f.terrain ? T[f.terrain] : 'なし')}
       {f.trickRoom && <span class="tag accent">トリックルーム{fixedLeft('trickRoom')}</span>}
       {f.gravity && <span class="tag accent">じゅうりょく{fixedLeft('gravity')}</span>}
       {f.magicRoom && <span class="tag accent">マジックルーム</span>}
@@ -591,6 +596,8 @@ function MonView({side, mon, battle, ctx, mut, usage, toast, act, setAct, target
   const isMega = !!dex.species[raw0.forme]?.mega;
   const selMove = m => {
     if (raw.fainted || done) return;
+    // 選択中の技をもう一度押したら選択解除 (取消ボタンは置かない)
+    if (act?.kind === 'move' && act.side === side && act.mon === mon && act.move === m) { setAct(null); return; }
     const foes = living(battle, other(side));
     const tgt = foes.length ? {side: other(side), mon: foes[0]} : null;
     const mv = dex.moves[m];
@@ -1057,9 +1064,10 @@ function MoveAction({side, mon, battle, ctx, usage, act, setAct, commit, preds, 
   );
   return (
     <div class={cx('pl-act move',variableFx && 'variable-hp')} onKeyDown={onKeyDown}>
-      <div class="pa-h"><button class="btn ghost sm pa-cancel" onClick={() => setAct(null)}>取消</button>
-        {battle.format === 'double' && targetOptions.length > 1 && !['self', 'allies', 'allySide', 'all', 'foeSide'].includes(mv?.tg) && <span class="chips">{targetOptions.map(t => <button class={cx('chip sm', tgt?.side === t.side && tgt?.mon === t.mon && 'on')} onClick={() => { if (tgt?.side !== t.side || tgt?.mon !== t.mon) set({tgt: t, resultHp: {}, stage: mv?.c === 'Z' || (act.move === 'pollenpuff' && t.side === side) ? 'pick' : 'hp', hp: null, defItem: '', defAbility: '', forceTo: null, eject: null, cst: null, secFx: []}); }}>{targetOptions.some(x => x.side === side) && `${t.side === 'me' ? '自分' : '相手'} `}{nameOf(battle, t.side, t.mon)}</button>)}</span>}
-      </div>
+      {/* ヘッダー行はダブルの対象選択があるときだけ出す (取消は技の再タップで) */}
+      {battle.format === 'double' && targetOptions.length > 1 && !['self', 'allies', 'allySide', 'all', 'foeSide'].includes(mv?.tg) && (
+        <div class="pa-h"><span class="chips">{targetOptions.map(t => <button class={cx('chip sm', tgt?.side === t.side && tgt?.mon === t.mon && 'on')} onClick={() => { if (tgt?.side !== t.side || tgt?.mon !== t.mon) set({tgt: t, resultHp: {}, stage: mv?.c === 'Z' || (act.move === 'pollenpuff' && t.side === side) ? 'pick' : 'hp', hp: null, defItem: '', defAbility: '', forceTo: null, eject: null, cst: null, secFx: []}); }}>{targetOptions.some(x => x.side === side) && `${t.side === 'me' ? '自分' : '相手'} `}{nameOf(battle, t.side, t.mon)}</button>)}</span></div>
+      )}
       {damaging && tgt && <>
         <section class="pa-predictions" aria-label="ダメージ予測">
           {effTgt !== tgt && <small class="muted pa-preview-note">{nameOf(battle, effTgt.side, effTgt.mon)}（プレビュー中）への予測（記録の対象は{nameOf(battle, tgt.side, tgt.mon)}のまま）</small>}
@@ -1170,13 +1178,16 @@ export function TurnBar({battle, ctx, mut, usage, toast, focusSide}) {
     setLastUndo({id:battle.id,label:result.label});
     toast(`取消：${result.label}。現在：${result.position}`);
   };
-  const currentPosition = t ? `ターン${t.n}・${doneMe && doneOpp ? '終了前' : '入力中'}（${t.acts.filter(a=>a.type==='move'||a.type==='switch').length}行動記録済み）` : battle.turns.length ? `ターン${battle.turns.at(-1).n}終了後・次はターン${turnNumber(battle)}` : '最初の行動を入力する前';
+  // ターン数は FieldBar の大きな表示が担うので、ここは状態だけを短く出す
+  const actCount = t ? t.acts.filter(a => a.type === 'move' || a.type === 'switch').length : 0;
+  const currentPosition = t ? (doneMe && doneOpp ? '両者記録済み・終了前' : `入力中${actCount ? `・${actCount}行動記録済み` : ''}`)
+    : battle.turns.length ? `ターン${battle.turns.at(-1).n}終了後・次はターン${turnNumber(battle)}` : '最初の行動の入力前';
   const undoControls = <div class="tb-undo">
-    <strong class="tb-undo-position">入力位置：{currentPosition}</strong>
-    {nextUndo && <>
-      <button class="btn tb-undo-button" onClick={undo} title={`取り消す内容：${nextUndo.label}`} aria-describedby="undo-next">1つ戻す</button>
-      <small id="undo-next" class="tb-undo-next">次に戻す：{nextUndo.label}</small>
-    </>}
+    <span class="tb-undo-position">{currentPosition}</span>
+    {nextUndo && <button class="btn tb-undo-button" onClick={undo} aria-label="1つ戻す" title={`取り消す内容：${nextUndo.label}`}>
+      <span class="tb-undo-main">1つ戻す</span>
+      <small class="tb-undo-next">{nextUndo.label}</small>
+    </button>}
     {lastUndo?.id === battle.id && <small class="tb-undo-result" role="status">戻した内容：{lastUndo.label}</small>}
   </div>;
   if (lostSide && !keep) {
@@ -1191,17 +1202,14 @@ export function TurnBar({battle, ctx, mut, usage, toast, focusSide}) {
       </div>
     );
   }
-  return (
-    <div class="turnbar">
-      {undoControls}
-      <div class="tb-status">
-        <button class={cx('tb-side me', doneMe && 'ok')} onClick={() => focusSide?.('me')} title="自分の盤面へ移動" aria-label="自分の盤面へ">自分 {doneMe ? '✓' : '…'}</button>
-        <button class={cx('tb-side opp', doneOpp && 'ok')} onClick={() => focusSide?.('opp')} title="相手の盤面へ移動" aria-label="相手の盤面へ">相手 {doneOpp ? '✓' : '…'}</button>
-        <button class="btn ghost sm" onClick={() => setEv(true)}>その他の変化…</button>
-      </div>
-      {sure.length > 0 && <div class="tb-auto">ターン終了時: {sure.map(c => `${SIDE_JA[c.side]}${c.label}`).join('・')}</div>}
+  // 中央カラムの主役は「記録状況 → ターン終了」。確認事項は終了ボタンの下に1つの箱へまとめ、
+  // 件数だけを終了ボタンの上に1行出して、主操作の位置が大きくずれないようにする。
+  const checks = (sure.length > 0 || (t?.acts || []).some(a => a.in?.endHp) || checkCount > 0) && (
+    <section class="tb-checks" aria-label="ターン終了時の確認">
+      <h3 class="tb-checks-title">ターン終了時の確認{checkCount > 0 && <span class="tb-check-count">確認事項 {checkCount}件</span>}</h3>
+      {sure.length > 0 && <div class="tb-auto">自動で処理: {sure.map(c => `${SIDE_JA[c.side]}${c.label}`).join('・')}</div>}
       {(t?.acts || []).filter(a => a.in?.endHp).map(a => <p class="hint tb-staged-hp">{SIDE_JA[a.in.endHp.side]}の終了後HP {Math.round(a.in.endHp.hpAfter)}% を使用</p>)}
-      {t && endHpShown && <details class="tb-hp-inputs"><summary>終了後HPを入力・推定 {hpMons.some(c => condOf(battle,c.side,c.mon).hpUnknown) && <span class="tag">HP未確認 {hpMons.filter(c => condOf(battle,c.side,c.mon).hpUnknown).length}体</span>}</summary><p class="hint">回復・定数ダメージが終わった後のHP。見逃した攻撃も条件が合えば逆算します。</p>{hpMons.map(c => <ObservedHP key={`${c.side}${c.mon}`} battle={battle} target={c} when="ターン終了後HP" value={endHp[`${c.side}${c.mon}`]} onChange={value => changeEndHp(`${c.side}${c.mon}`, value)} />)}</details>}
+      {t && endHpShown && <details class="tb-hp-inputs"><summary>終了後HP入力・推定 {hpMons.some(c => condOf(battle,c.side,c.mon).hpUnknown) && <span class="tag">HP未確認 {hpMons.filter(c => condOf(battle,c.side,c.mon).hpUnknown).length}体</span>}</summary><p class="hint">回復・定数ダメージが終わった後のHP。見逃した攻撃も条件が合えば逆算します。</p>{hpMons.map(c => <ObservedHP key={`${c.side}${c.mon}`} battle={battle} target={c} when="ターン終了後HP" value={endHp[`${c.side}${c.mon}`]} onChange={value => changeEndHp(`${c.side}${c.mon}`, value)} />)}</details>}
       {orderShown && <label class="field tb-order"><span>同じ処理の順番 → 素早さ推定</span><select class="input" aria-label="終了時の処理順" value={orderAllowed ? orderValue : ''} onChange={e => setResOrder({key: endHpKey, value: e.currentTarget.value})}><option value="">未確認</option>{sharedEffects.flatMap(key => ['me', 'opp'].map(side => <option value={`${key}:${side}`}>{cands.find(c => c.key === key).label}：{SIDE_JA[side]}が先</option>))}</select><small class="hint">異なる種類の処理の前後は比較しません。同速の可能性も残します。</small></label>}
       {t && stepHpRows.length > 0 && <details class="tb-step-hp"><summary>途中の相手HP → 能力Pt推定</summary><p class="hint">各処理の直後に見えた整数%だけ入力。回復とダメージが相殺されても、途中の変化から最大HPを絞れます。</p>{stepHpRows.map(c => <label class="field"><span>{c.label}の直後（%）</span><input type="number" class="input" min="0" max="100" step="1" inputMode="numeric" value={stepHpInput.key === endHpKey ? stepHpInput.values[keyOf(c)] ?? '' : ''} onInput={e => {const v=e.currentTarget.value; setStepHpInput(s => ({key:endHpKey, values:{...(s.key === endHpKey ? s.values : {}), [keyOf(c)]: v === '' ? '' : Math.max(0, Math.min(100, Math.round(Number(v))))}}));}} /></label>)}</details>}
       {unsure.length > 0 && <div class="chips tb-maybe"><span class="muted">起きた?</span>{unsure.map(c => <button class={cx('chip sm', maybe[keyOf(c)] && 'on')} onClick={() => setMaybe({...maybe, [keyOf(c)]: !maybe[keyOf(c)]})}>{SIDE_JA[c.side]} {c.label}</button>)}</div>}
@@ -1209,11 +1217,23 @@ export function TurnBar({battle, ctx, mut, usage, toast, focusSide}) {
         <div class="tb-exp"><span>{x.label} 終わった?</span><Seg small value={exp[x.key] == null ? '' : exp[x.key] ? 'y' : 'n'} options={[['', '—'], ['y', '終わった'], ['n', '続く']]} onChange={v => setExp({...exp, [x.key]: v === '' ? null : v === 'y'})} /></div>
       ))}
       {expiries.length > 0 && <p class="hint tb-exp-hint">5ターン目の確認です。「続く」を選ぶと、起こしたポケモンの持ち物が延長アイテムで確定し、8ターン目まで自動で数えます。持続が分かる効果は確認なしで自動的に終わります。</p>}
-      {checkCount > 0 && <p class="tb-check-count">確認事項 {checkCount}件（任意・未入力でも終了できます）</p>}
+      {checkCount > 0 && <p class="hint tb-checks-note">任意です。未入力でもターン終了できます。</p>}
+    </section>
+  );
+  return (
+    <div class="turnbar">
+      {undoControls}
+      <div class="tb-status" role="group" aria-label="両者の記録状況">
+        <button class={cx('tb-side me', doneMe && 'ok')} onClick={() => focusSide?.('me')} title={doneMe ? '自分は記録済み。自分の盤面へ移動' : '自分は未入力。自分の盤面へ移動'} aria-label="自分の盤面へ"><span class="tb-side-name">自分</span><span class="tb-side-state">{doneMe ? '✓ 記録済み' : '未入力'}</span></button>
+        <button class={cx('tb-side opp', doneOpp && 'ok')} onClick={() => focusSide?.('opp')} title={doneOpp ? '相手は記録済み。相手の盤面へ移動' : '相手は未入力。相手の盤面へ移動'} aria-label="相手の盤面へ"><span class="tb-side-name">相手</span><span class="tb-side-state">{doneOpp ? '✓ 記録済み' : '未入力'}</span></button>
+      </div>
+      {checkCount > 0 && <p class="tb-check-strip">確認事項 {checkCount}件<span>任意</span></p>}
       <button class="btn primary tb-end" disabled={!t || !doneMe || !doneOpp} onClick={() => end()}>ターン終了</button>
-      {(!t || !doneMe || !doneOpp) && <button class="btn tb-skip" onClick={() => setSkip(true)}>未入力のまま次へ</button>}
+      {(!t || !doneMe || !doneOpp) && <button class="btn ghost tb-skip" onClick={() => setSkip(true)}>未入力のまま次へ</button>}
+      {checks}
+      <button class="btn ghost sm tb-manual" onClick={() => setEv(true)} title="持ち物・HP・状態異常・ランク・壁など、技入力以外で起きた変化を手で記録します">変化を手動記録…</button>
       {skip && <Confirm title="未入力のまま次のターンへ" message="未記録の行動や入力途中の内容は保存されません。このターンは未入力ありとして残し、行動順からの推定は行いません。" okLabel="次のターンへ" onOk={() => end(true)} onClose={() => setSkip(false)} />}
-      {ev && <Sheet title="その他の変化" onClose={() => setEv(false)} wide><EventForm battle={battle} mut={mut} usage={usage} toast={m => { toast(m); setEv(false); }} /></Sheet>}
+      {ev && <Sheet title="変化を手動記録" onClose={() => setEv(false)} wide><EventForm battle={battle} mut={mut} usage={usage} toast={m => { toast(m); setEv(false); }} /></Sheet>}
     </div>
   );
 }

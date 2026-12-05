@@ -146,7 +146,9 @@ try {
     check(await mine.locator('.pl-act.move').count(), 0, 'ターンを飛ばすと前の入力下書きを破棄');
     await mine.locator('.pl-mv', {hasText:'じしん'}).click();
     check(await hp.inputValue(), '', '次のターンに古いHP入力が残らない');
-    await mine.getByRole('button', {name:'取消', exact:true}).click();
+    check(await mine.getByRole('button', {name:'取消', exact:true}).count(), 0, '技入力に取消ボタンはない');
+    await mine.locator('.pl-mv', {hasText:'じしん'}).click();
+    check(await mine.locator('.pl-act.move').count(), 0, '選択中の技を再タップすると選択解除される');
     await mine.getByRole('tab', {name:'ステータス', exact:true}).click();
     check(await mine.locator('.mp-table').isVisible(), true, 'ステータスタブはいつでも開ける');
     check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, '横にはみ出さない');
@@ -322,7 +324,7 @@ try {
     check((await mine.locator('.pa-row').nth(1).innerText()).includes('耐久無振り'), true, '予測の2つ目は耐久無振り (最大)');
     check(!/[%→]/.test(await mine.locator('.pa-rows').innerText()), true, '予測ボタンに%や残りHPを出さない');
     check(await mine.locator('.pa-prediction-title').count(), 0, '「予測 残り」タイトルは出ない');
-    check(!(await mine.locator('.pa-h').innerText()).includes('じしん'), true, '入力欄の上に技名を出さない');
+    check(await mine.locator('.pa-h').count(), 0, 'シングルでは入力欄の上にヘッダー行（技名・取消）を出さない');
     const rowBoxes = await mine.locator('.pa-row').evaluateAll(els => els.map(el => {const r = el.getBoundingClientRect(); return {x:r.x, y:r.y};}));
     check(Math.abs(rowBoxes[0].y - rowBoxes[1].y) < 2 && rowBoxes[1].x > rowBoxes[0].x, true, '予測ボタンは横並び');
     check(await opp.getByRole('button', {name:'きあいのタスキ', exact:true}).count(), 0, '持ち物不明の間は候補チップを出さない (先に持ち物を選ぶ流れ)');
@@ -358,7 +360,8 @@ try {
     check((await opp.locator('.pl-name').innerText()).includes('バンギラス'), true, 'もどすと場の相手の表示に戻る');
     check(await opp.locator('.pl-trig-row').getByRole('button', {name:'使用した', exact:true}).count(), 1, 'プレビューを戻すと発動ボタンが戻る');
     check(await mine.locator('.pa-rows').innerText(), rowsBefore, '予測も場の相手へのものに戻る');
-    await mine.getByRole('button', {name:'取消', exact:true}).click();
+    await mine.locator('.pl-mv', {hasText:'じしん'}).click();
+    check(await mine.locator('.pl-act.move').count(), 0, '選択中の技を再タップすると入力中の内容ごと解除される');
     await mine.locator('.pl-mv', {hasText:'つるぎのまい'}).click();
     check(await mine.locator('.pa-predictions').count(), 0, '変化技では予測は出ない');
     check(errors, [], '予測2行化とプレビューでブラウザ例外なし');
