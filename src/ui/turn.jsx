@@ -1,4 +1,4 @@
-// バトルログ (タップで修正) と、記録の修正フォーム・その他の変化・メガシンカのボタン。
+// バトルログ (タップで修正) と、記録の修正フォーム・変化の手動記録・メガシンカのボタン。
 // 入力そのものは盤面 (play.jsx) で行う。修正すると最初の状態から全ターンを入れ直す。
 import {HPInput} from './hp-input.jsx';
 import {logGroups, remainingTurnEffects} from '../engine/log.js';
@@ -502,7 +502,7 @@ export function EditSheet({battle, ctx, mut, usage, toast, ti, ai, onClose}) {
       {a.type === 'event' ? (
         <div class="pad">
           <p><b>{SIDE_JA[a.side] || ''} {a.sp ? speciesName(a.sp) : ''}</b> {a.text}</p>
-          <p class="hint">「その他の変化」は修正できないため、削除してから記録し直してください。</p>
+          <p class="hint">手動記録した変化は修正できないため、削除してから記録し直してください。</p>
           <div class="btnrow"><button class="btn" onClick={onClose}>閉じる</button><button class="btn danger" onClick={del}>削除</button></div>
         </div>
       ) : (
