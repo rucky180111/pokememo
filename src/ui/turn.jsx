@@ -4,7 +4,7 @@ import {HPInput} from './hp-input.jsx';
 import {logGroups, remainingTurnEffects} from '../engine/log.js';
 import {useEffect, useRef, useState} from 'preact/hooks';
 import {dex, speciesName, itemName, abilityName, moveName, statsOf, isConsumableItem} from '../engine/dex.js';
-import {WEATHERS, TERRAINS, STATUSES, BOOST_KEYS, currentSpecies} from '../engine/calc.js';
+import {WEATHERS, TERRAINS, STATUSES, BOOST_KEYS, currentSpecies, currentAbility} from '../engine/calc.js';
 import {megaTarget, buildOf, condOf, other, PIVOT_MOVES} from '../engine/battle.js';
 import {RECOIL, HALF_RECOIL, DRAIN, SELF_FX_JA, FORCE_MOVES} from '../engine/flow.js';
 import {addEvent, openTurn, actLine, canReplay, convertLegacyBattle, editAct, deleteActs, moveAct, setTurnNoOrder, reopenLastTurn, dispOf} from '../engine/flow.js';
@@ -159,7 +159,7 @@ export function ActForm({battle, ctx, usage, side, mon, init, onSubmit, onCancel
     }
     return {type: i.type || null, move: i.move || '', to: i.to ?? null, target: t, mega: !!i.mega, megaForme: i.megaForme || '',
       outcome: i.cant ? 'cant' : i.miss ? 'miss' : i.protect ? 'protect' : 'hit', hp, crit: !!i.crit, hits: i.hits || 0,
-      defItem: i.defItem?.item || '', atkItem: i.atkItem?.item || '', endured: !!i.endured, healedBy: i.healedBy || [], hpMode: 'left', secFx: i.secFx || [], selfFx: i.selfFx || [], selfAsked: i.selfAsked || [], atkHp: Number.isFinite(i.atkHpAfter) ? String(side === 'me' ? Math.round(i.atkHpAfter * maxHPOf(battle, mon) / 100) : i.atkHpAfter) : '', forceTo: i.forceTo ?? null, inflict: i.inflict || (i.move ? STATUS_MOVE[i.move] || '' : '')};
+      defItem: i.defItem?.item || '', atkItem: i.atkItem?.item || '', defAbility: i.defAbility || '', endured: !!i.endured && i.defAbility !== 'sturdy', healedBy: i.healedBy || [], hpMode: 'left', secFx: i.secFx || [], selfFx: i.selfFx || [], selfAsked: i.selfAsked || [], atkHp: Number.isFinite(i.atkHpAfter) ? String(side === 'me' ? Math.round(i.atkHpAfter * maxHPOf(battle, mon) / 100) : i.atkHpAfter) : '', forceTo: i.forceTo ?? null, inflict: i.inflict || (i.move ? STATUS_MOVE[i.move] || '' : '')};
   };
   const [f, setF] = useState(fromInit);
   const [pick, setPick] = useState(null);
@@ -177,6 +177,12 @@ export function ActForm({battle, ctx, usage, side, mon, init, onSubmit, onCancel
   const tgtMax = tgt?.side === 'me' ? maxHPOf(battle, tgt.mon) : null;
   const tgtNow = tgt ? condOf(battle, tgt.side, tgt.mon)?.hp ?? 100 : 100;
   const bench = benchOf(battle, side);
+  // 頑丈チップ: 受け手が頑丈を持ちうる (または頑丈で確定済み・記録済み) ときだけ出す
+  const tgtBuild = tgt ? buildOf(battle, tgt.side, tgt.mon) : null;
+  const tgtCond = tgt ? condOf(battle, tgt.side, tgt.mon) : null;
+  const tgtSpecies = tgt ? dex.species[currentSpecies(tgtBuild, tgtCond)] : null;
+  const tgtKnownAb = tgt ? (tgt.side === 'me' || tgtBuild.ability || tgtSpecies?.mega ? currentAbility(tgtBuild, tgtCond) : tgtCond.abilityChanged || '') : '';
+  const sturdyChip = !!tgt && (tgtKnownAb === 'sturdy' || (!tgtKnownAb && tgtSpecies?.ab.includes('sturdy')) || f.defAbility === 'sturdy');
   const pivot = mv && PIVOT_MOVES.has(f.move) && hit;
   const forced = mv && FORCE_MOVES.has(f.move) && hit && tgt ? benchOf(battle, tgt.side) : null;
   // 攻撃を受けた側がターン終了時に回復しうるもの (入れたHPが回復後かどうかを選べるように)
@@ -201,14 +207,15 @@ export function ActForm({battle, ctx, usage, side, mon, init, onSubmit, onCancel
     const h = ff.outcome === 'hit';
     const m2 = dex.moves[ff.move];
     let hpAfter = null;
-    if (h && m2 && m2.c !== 'Z' && ff.hp !== '' && !ff.endured && ff.defItem !== 'focussash') {
+    if (h && m2 && m2.c !== 'Z' && ff.hp !== '' && !ff.endured && ff.defAbility !== 'sturdy' && ff.defItem !== 'focussash') {
       // 自分のHPは「残りHP」か「受けたダメージ」で入れられる
       const left = tgtMax && ff.hpMode === 'dmg' ? Math.max(0, Math.round((tgtNow * tgtMax) / 100) - Number(ff.hp)) : Number(ff.hp);
       hpAfter = tgtMax ? (left / tgtMax) * 100 : left;
     }
     return Object.assign(input, {
       move: ff.move, mega: ff.mega, megaForme: ff.mega ? ff.megaForme || '' : '', crit: h && ff.crit, miss: ff.outcome === 'miss', protect: ff.outcome === 'protect', cant: ff.outcome === 'cant',
-      exact: !!tgtMax, endured: h && ff.endured, hits: h && ff.hits ? ff.hits : undefined,
+      exact: !!tgtMax, endured: h && (ff.endured || ff.defAbility === 'sturdy'), hits: h && ff.hits ? ff.hits : undefined,
+      defAbility: h && ff.defAbility ? ff.defAbility : undefined,
       defItem: h && ff.defItem ? {item: ff.defItem, consumed: consumable(ff.defItem)} : null,
       atkItem: ff.atkItem ? {item: ff.atkItem, consumed: consumable(ff.atkItem)} : null,
       secFx: h && ff.secFx?.length ? ff.secFx : undefined,
@@ -342,7 +349,7 @@ export function ActForm({battle, ctx, usage, side, mon, init, onSubmit, onCancel
           <div class="af-hp hp-edit-target">
             <span>{monName(battle, tgt.side, tgt.mon)}の{tgtMax && f.hpMode === 'dmg' ? '受けたダメージ' : '残りHP'} {tgtMax ? '(実数値)' : '(%)'}
               {tgtMax && <Seg small value={f.hpMode} options={[['left', '残りHP'], ['dmg', 'ダメージ量']]} onChange={v => set({hpMode: v, hp: ''})} />}</span>
-            {f.endured || f.defItem === 'focussash' ? <b class="num">1{tgtMax ? '' : '%'} (耐えた)</b> : <>
+            {f.endured || f.defAbility === 'sturdy' || f.defItem === 'focussash' ? <b class="num">1{tgtMax ? '' : '%'} (耐えた)</b> : <>
               <HPInput label={`${monName(battle,tgt.side,tgt.mon)}の${tgtMax && f.hpMode === 'dmg' ? '受けたダメージ' : '残りHP'}`} visibleLabel={tgtMax && f.hpMode === 'dmg' ? '受けたダメージ' : '残りHP'} value={f.hp === '' ? null : Number(f.hp)} current={tgtMax && f.hpMode === 'dmg' ? 0 : tgtNow*(tgtMax || 100)/100} max={tgtMax || 100} unit={tgtMax ? `/${tgtMax}` : '%'} onChange={n => set({hp:n == null ? '' : String(n)})} />
               <button class="chip" onClick={() => set(tgtMax && f.hpMode === 'dmg' ? {hp: String(Math.round((tgtNow * tgtMax) / 100))} : {hp: '0'})}>ひんし</button>
               {wizard && <button class="chip unk" title="回復などで分からなくなったときは、ターン終了時に聞きます" onClick={() => finish({hpUnknown: true, hp: ''})}>? わからない</button>}
@@ -353,14 +360,15 @@ export function ActForm({battle, ctx, usage, side, mon, init, onSubmit, onCancel
             {Array.isArray(mv.mh) && <><span class="muted">回数:</span>{Array.from({length: mv.mh[1] - mv.mh[0] + 1}, (_, k) => mv.mh[0] + k).map(n => <button class={cx('chip', f.hits === n && 'on')} onClick={() => set({hits: f.hits === n ? 0 : n})}>{n}</button>)}</>}
           </div>
           <div class="chips">
-            <span class="muted">受けた側:</span>
-            <button class={cx('chip', f.defItem === 'focussash' && 'on')} onClick={() => set({defItem: f.defItem === 'focussash' ? '' : 'focussash'})}>タスキで耐えた</button>
-            <button class={cx('chip', f.endured && 'on')} onClick={() => set({endured: !f.endured})}>がんじょう・こらえる</button>
-            <button class={cx('chip', f.defItem === 'sitrusberry' && 'on')} onClick={() => set({defItem: f.defItem === 'sitrusberry' ? '' : 'sitrusberry'})}>オボンで回復</button>
+            <span class="muted">発動:</span>
+            <button class={cx('chip', f.defItem === 'focussash' && 'on')} aria-pressed={f.defItem === 'focussash'} onClick={() => set(f.defItem === 'focussash' ? {defItem: ''} : {defItem: 'focussash', defAbility: '', endured: false})}>きあいのタスキ</button>
+            {sturdyChip && <button class={cx('chip', f.defAbility === 'sturdy' && 'on')} aria-pressed={f.defAbility === 'sturdy'} onClick={() => set(f.defAbility === 'sturdy' ? {defAbility: ''} : {defAbility: 'sturdy', defItem: '', endured: false})}>頑丈</button>}
+            <button class={cx('chip', f.endured && 'on')} aria-pressed={f.endured} onClick={() => set(f.endured ? {endured: false} : {endured: true, defItem: '', defAbility: ''})}>こらえる等</button>
+            <button class={cx('chip', f.defItem === 'sitrusberry' && 'on')} aria-pressed={f.defItem === 'sitrusberry'} onClick={() => set(f.defItem === 'sitrusberry' ? {defItem: ''} : {defItem: 'sitrusberry', defAbility: '', endured: false})}>オボンのみ</button>
             <button class={cx('chip', f.defItem && !['focussash', 'sitrusberry'].includes(f.defItem) ? 'on' : 'add')} onClick={() => (f.defItem && !['focussash', 'sitrusberry'].includes(f.defItem) ? set({defItem: ''}) : setPick('def'))}>{f.defItem && !['focussash', 'sitrusberry'].includes(f.defItem) ? `${itemName(f.defItem)} 発動` : 'ほかの持ち物…'}</button>
           </div>
           {f.defItem === 'sitrusberry' && <p class="hint">残りHPには、オボンで回復したあとの値を入れてください。</p>}
-          {healOpts.length > 0 && !(f.endured || f.defItem === 'focussash') && (
+          {healOpts.length > 0 && !(f.endured || f.defAbility === 'sturdy' || f.defItem === 'focussash') && (
             <div class="chips">
               <span class="muted">入れたHPは回復したあとの値:</span>
               {healOpts.map(([k, l]) => <button class={cx('chip', f.healedBy.includes(k) && 'on')} onClick={() => set({healedBy: f.healedBy.includes(k) ? f.healedBy.filter(x => x !== k) : [...f.healedBy, k]})}>{l}</button>)}
@@ -465,7 +473,7 @@ export function ActForm({battle, ctx, usage, side, mon, init, onSubmit, onCancel
       {pick === 'move' && <Picker kind="moves" title="使った技" onClose={() => setPick(null)} prefer={dex.learn[build.species]} preferLabel="覚えない技も表示"
         onPick={id => { chooseMove(id); setPick(null); }} />}
       {(pick === 'def' || pick === 'atk') && <Picker kind="items" title="持ち物" onClose={() => setPick(null)} filter={id => !dex.items[id].ms}
-        onPick={id => { set(pick === 'def' ? {defItem: id} : {atkItem: id}); setPick(null); }} />}
+        onPick={id => { set(pick === 'def' ? {defItem: id, defAbility: '', endured: false} : {atkItem: id}); setPick(null); }} />}
     </div>
   );
 }

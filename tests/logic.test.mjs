@@ -673,6 +673,42 @@ test('持ち物の発動: きあいのタスキ・オボンのみ・出来事の
   assert.ok(c.state.mons.opp[0].itemGone);
 });
 
+test('頑丈で耐えた: HP1・特性確定・下限だけの推定、編集で往復する', () => {
+  const b = makeBattle();
+  b.opp[2] = newOpp('skarmory'); // エアームド (がんじょうを持ちうる、特性・持ち物は不明)
+  sendOut(b, 'me', 0, 1); sendOut(b, 'opp', 0, 2); // リザードン vs エアームド
+  const log = addAct(b, {side: 'me', type: 'move', move: 'flamethrower', endured: true, defAbility: 'sturdy'}, usage);
+  assert.equal(b.state.mons.opp[2].hp, 1);
+  assert.ok(!b.state.mons.opp[2].fainted);
+  assert.equal(b.opp[2].ability, 'sturdy', '特性が頑丈で確定する');
+  assert.equal(b.opp[2].item, '', '持ち物は確定しない');
+  assert.ok(log.some(l => l.includes('頑丈で耐えた')), log.join('/'));
+  assert.match(actLine(b, b.turns[0].acts[0]), /頑丈で耐えた/);
+  assert.equal(b.turns[0].acts[0].in.defAbility, 'sturdy');
+  // 本来は倒れるダメージだった = 耐久の上限が分かる (下限だけの推定)
+  assert.ok(b.opp[2].statOk?.spd, `頑丈発動から耐久を推定: ${log.join('/')}`);
+  assert.equal(b.opp[2].statOk.spd[0 * 99 + cOf(1, 0)], '1', '倒れる配分 (無振り) は候補に残る');
+  assert.equal(b.opp[2].statOk.spd[32 * 99 + cOf(1.1, 32)], '0', '倒れない配分 (HD特化) は否定される');
+  // 編集の往復: 同じ入力で入れ直しても特性確定とHP1が保たれる
+  editAct(b, 0, 0, {...b.turns[0].acts[0].in}, usage);
+  assert.equal(b.opp[2].ability, 'sturdy');
+  assert.equal(b.state.mons.opp[2].hp, 1);
+  assert.equal(b.turns[0].acts[0].in.defAbility, 'sturdy');
+  // 頑丈を外して通常のHP入力に直すと、特性確定も取り消される
+  editAct(b, 0, 0, {side: 'me', mon: 1, type: 'move', move: 'flamethrower', hpAfter: 30}, usage);
+  assert.equal(b.opp[2].ability, '');
+  assert.equal(b.state.mons.opp[2].hp, 30);
+
+  // 自分のポケモンが頑丈で耐えた場合もHP1になる (特性は自分の構築のまま)
+  const c = makeBattle();
+  c.my[0] = B('skarmory', {ability: 'sturdy', moves: ['bravebird']});
+  sendOut(c, 'me', 0, 0); sendOut(c, 'opp', 0, 0); // エアームド vs ボーマンダ
+  addAct(c, {side: 'opp', type: 'move', move: 'dragonclaw', endured: true, defAbility: 'sturdy'}, usage);
+  assert.ok(!c.state.mons.me[0].fainted);
+  assert.ok(c.state.mons.me[0].hp > 0 && c.state.mons.me[0].hp < 2, `HP1相当: ${c.state.mons.me[0].hp}%`);
+  assert.equal(c.my[0].ability, 'sturdy');
+});
+
 import {efficientBulk, fitBuild} from '../src/engine/estimate.js';
 
 test('耐久の推定: 効率のよい一例を確定値とせず、観測に合うHP×特防の全範囲を残す', () => {

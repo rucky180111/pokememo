@@ -157,6 +157,30 @@ export function fitBuild(opp, build, speciesId) {
   return {...build,sp:best.sp,nature:best.nature};
 }
 
+/**
+ * 素早さ推定のスカーフ分岐ごとの範囲 (表示用)。
+ * speOk は plain (スカーフなし) / scarf の2マスクを持つが、estimateStats は合算して出すため、
+ * 「先手を取られたのに範囲が狭まって見えない」問題がある。分岐ごとに実数値・Pt範囲を返す。
+ * 能力Pt合計などの制約で実際にありえない配分は supportedMasks との積で除く (表の合算範囲と矛盾させない)。
+ * 戻り値: {plain, scarf, full, merged} (各範囲は {valLo, valHi, spLo, spHi}、候補がなければ null)。speOk がなければ null。
+ */
+export function speedBranches(opp, speciesId) {
+  if (!opp?.speOk || !dex.species[speciesId]) return null;
+  const base = dex.species[speciesId].bs[5];
+  const supported = supportedMasks(opp)?.spe || null;
+  const range = (mask, intersect = true) => {
+    if (!mask) return null;
+    let valLo = Infinity, valHi = -Infinity, spLo = 33, spHi = -1;
+    for (let c = 0; c < SPE_COMBOS; c++) {
+      if (mask[c] !== '1' || (intersect && supported && supported[c] !== '1')) continue;
+      const sp = comboSP(c), v = statValue(base, sp, comboMod(c), false);
+      valLo = Math.min(valLo, v); valHi = Math.max(valHi, v); spLo = Math.min(spLo, sp); spHi = Math.max(spHi, sp);
+    }
+    return spHi < 0 ? null : {valLo, valHi, spLo, spHi};
+  };
+  return {plain: range(opp.speOk.plain), scarf: range(opp.speOk.scarf), full: range('1'.repeat(SPE_COMBOS), false), merged: !!opp.speOk.merged};
+}
+
 const CHIP_LABEL = {atk: 'A', spa: 'C', def: 'B', spd: 'D', spe: 'S'};
 
 /**
@@ -170,6 +194,7 @@ const CHIP_LABEL = {atk: 'A', spa: 'C', def: 'B', spd: 'D', spe: 'S'};
  * - Pt が1点に固定 → 「A Pt{n}確定」
  * - Pt が最低でも半分 (16) 以上 → 「A厚め」 (HP は「H振り濃厚」、Pt32 固定は「H全振り確定」)
  * - 行動順からスカーフでないと説明がつかない (scarfLikely) → 「スカーフ濃厚」
+ * - 先手を取られてスカーフなし分岐の下限が上がり、スカーフ分岐も生きている → 「S{下限}以上 or スカーフ」
  * 戻り値: [{key, text}] (key は能力キー、スカーフは 'scarf')
  */
 export function inferenceChips(opp, speciesId) {
@@ -193,6 +218,14 @@ export function inferenceChips(opp, speciesId) {
     else if (r.spLo === 32) out.push({key: r.key, text: `${l}全振り確定`});
     else if (r.spLo === r.spHi) out.push({key: r.key, text: `${l} Pt${r.spLo}確定`});
     else if (r.spLo >= 16) out.push({key: r.key, text: `${l}厚め`});
+  }
+  // 先手を取られて plain 分岐の下限が上がっているのに scarf 分岐も生きている場合、
+  // 合算範囲では絞り込みが見えないので分岐の結論をチップにする (素早さチップがあれば置き換える)
+  const br = !opp.item ? speedBranches(opp, speciesId) : null;
+  if (br?.plain && br.scarf && br.plain.valLo > br.full.valLo) {
+    const chip = {key: 'spe', text: `S${br.plain.valLo}以上 or スカーフ`};
+    const i = out.findIndex(c => c.key === 'spe');
+    if (i >= 0) out[i] = chip; else out.push(chip);
   }
   if (opp.scarfLikely) out.push({key: 'scarf', text: 'スカーフ濃厚'});
   return out;

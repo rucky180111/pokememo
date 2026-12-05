@@ -16,12 +16,40 @@ function rangeText(speciesId, mask) {
 }
 
 /**
+ * 倒れて動けなかったターンの比較を疑似行動として足す。
+ * 攻撃側の技で対象が倒れ (hpAfter 0)、対象がそのターン技を出せていない
+ * (記録がない、または行動不能として記録されている) 場合、攻撃側が先に動いた
+ * ことが確定するので、対象の疑似行動を攻撃の直後に置いて通常の比較に乗せる。
+ * 優先度は疑似行動を通常技 (優先度0) にすることで、攻撃側の優先度が0でない
+ * 場合は既存の優先度チェックで自然に外れる。
+ * 対象が交代で出てきたポケモン (ターン開始時に場にいない) の場合は対象外。
+ */
+function withFaintComparisons(b, acts) {
+  const out = [];
+  acts.forEach((a, idx) => {
+    out.push(a);
+    if (a.type !== 'move' || !a.move || !dex.moves[a.move] || dex.moves[a.move].c === 'Z') return;
+    if (a.flags?.miss || a.flags?.protect || a.flags?.cant) return;
+    if (a.hpAfter !== 0 || !a.target || a.target.side === a.side) return;
+    const vSide = a.target.side, vMon = a.target.mon;
+    if (!b.state.sides[vSide].active.includes(vMon) || condOf(b, vSide, vMon)?.fainted) return;
+    // 対象が技を出せていたら通常の比較で足りる。交代していたら対象は場にいなかった
+    if (acts.some(x => x.side === vSide && x.mon === vMon && ((x.type === 'move' && x.move && !x.flags?.cant) || x.type === 'switch'))) return;
+    // 行動不能が攻撃より前に記録されている場合は、眠り・まひ等で順序が分からない
+    if (acts.slice(0, idx).some(x => x.side === vSide && x.mon === vMon && x.type === 'move' && x.flags?.cant)) return;
+    out.push({side: vSide, mon: vMon, type: 'move', move: 'bodyslam', flags: {}, faintInfer: true});
+  });
+  return out;
+}
+
+/**
  * draft.acts の並び (= 実際の行動順) から相手の素早さを絞り込み、b.opp[i].speOk を更新する。
  * 戻り値: ログ (日本語)
  */
 export function inferSpeeds(b, draft, opts = {}) {
   const log = [];
-  const acts = (draft.acts || []).filter(a => a.type !== 'event');
+  const rawActs = (draft.acts || []).filter(a => a.type !== 'event');
+  const acts = opts.residual ? rawActs : withFaintComparisons(b, rawActs);
   const res = opts.resolveAbility || defaultAbilityResolver;
   // 行動順が決まる時点の盤面: 交代とメガシンカを済ませた状態
   const sim = clone(b);
@@ -70,6 +98,7 @@ export function inferSpeeds(b, draft, opts = {}) {
     if (!scarfBranches.includes(true)) scarf = NONE;
     if (!scarfBranches.includes(false)) plain = NONE;
     let used = false;
+    let faintKind = '', normalUsed = false; // 倒れたターンの比較だけならログの根拠を明示する
 
     for (const m of movers.filter(x => x.a.side === 'me')) {
       const mb = buildOf(sim, 'me', m.a.mon), mc = condOf(sim, 'me', m.a.mon);
@@ -115,6 +144,9 @@ export function inferSpeeds(b, draft, opts = {}) {
       plain = nextPlain;
       scarf = nextScarf;
       used = true;
+      if (o.a.faintInfer) faintKind = 'taken'; // 自分の技で倒れて動けなかった
+      else if (m.a.faintInfer) faintKind = 'dealt'; // 相手が先に動いて倒した
+      else normalUsed = true;
     }
     if (!used) continue;
     const name = speciesName(ob.species);
@@ -124,11 +156,15 @@ export function inferSpeeds(b, draft, opts = {}) {
     }
     target.speOk = oc.itemGone ? {plain, scarf, merged: true} : {plain, scarf};
     const rp = rangeText(sid, plain), rs = rangeText(sid, scarf);
+    const faintNote = faintKind && !normalUsed
+      ? (faintKind === 'dealt' ? '先に動いて倒したため' : '倒れて動けなかったため') : '';
     if (!rp && rs) {
       target.scarfLikely = true;
-      log.push(`相手の${name}: こだわりスカーフでないと説明がつかない行動順 (スカーフ時の実数値 ${rs})`);
+      log.push(`相手の${name}: ${faintNote ? `${faintNote}、` : ''}こだわりスカーフでないと説明がつかない行動順 (スカーフ時の実数値 ${rs})`);
     } else if (rp) {
-      log.push(`相手の${name}の素早さ: 実数値 ${rp}${rs && !itemKnown ? ` (スカーフなら ${rs})` : ''}`);
+      log.push(faintNote
+        ? `相手の${name}: ${faintNote}素早さ実数値 ${rp}${rs && !itemKnown ? ` (スカーフなら ${rs})` : ''}`
+        : `相手の${name}の素早さ: 実数値 ${rp}${rs && !itemKnown ? ` (スカーフなら ${rs})` : ''}`);
     }
   }
   return log;
