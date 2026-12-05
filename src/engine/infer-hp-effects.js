@@ -150,7 +150,7 @@ function selfEffects(b, before, a, input, actor, target, usage, log) {
     saveHP(b, actor.mon, accepted, '固定割合のHP変化', log);
     return;
   }
-  if (fixed || !usable(before, target) || a.hitHpAfter != null || a.disguiseHit || input.endured || input.defItem || input.atkItem?.consumed) return;
+  if (fixed || !usable(before, target) || a.hitHpAfter != null || a.disguiseHit || input.endured || input.defAbility || input.defItem || input.atkItem?.consumed) return;
   if (dex.moves[a.move]?.sp || dex.moves[a.move]?.mh || input.hits > 1) return; // 複数対象・連続技は効果の丸めや発動回数が異なる
   const afterTarget = observation(input, target, actor, target);
   if (afterActor == null || afterTarget == null) return;

@@ -17,7 +17,7 @@ import {inferenceChips} from '../engine/estimate.js';
 import {panelTendency} from '../engine/tendency.js';
 import {knownFacts} from '../engine/infer-negative.js';
 import {finalSpeed} from '../engine/calc.js';
-import {Picker, Sheet, Seg, Toggle, TypeChip, Sprite, Confirm, cx, fmtPct, rate} from './common.jsx';
+import {Picker, Sheet, Seg, Toggle, TypeChip, Sprite, Confirm, cx, rate} from './common.jsx';
 import {OppStatTable} from './arena.jsx';
 import {BoostRow} from './boostrow.jsx';
 import {HPInput} from './hp-input.jsx';
@@ -317,7 +317,7 @@ function Panel({side, mon, slot, battle, ctx, mut, usage, toast, act, setAct, co
             primary={pvPrimary} onConfirm={confirmPreview} onBack={() => setPreview(null)}
             pred={act?.kind === 'move' && act.tgt?.side === side ? pred : null} />
           : empty ? <><div class="pl-head"><span class="pl-empty">{needSend ? (side === 'me' ? '先発を選択' : '相手の先発を選択') : '場にいません'}</span>{benchControls}</div>{actionArea()}</>
-          : <MonView side={side} mon={mon} battle={battle} ctx={ctx} mut={mut} usage={usage} toast={toast} act={act} setAct={setAct} targeted={targeted} done={done} setSheet={setSheet}
+          : <MonView side={side} mon={mon} battle={battle} ctx={ctx} mut={mut} usage={usage} toast={toast} act={act} setAct={setAct} targeted={targeted} done={done} setSheet={setSheet} preds={preds}
             benchControls={benchControls} actionArea={actionArea} actionRef={actionRef} pastBattles={pastBattles} foeSpecies={foeSpecies}
             megaPrev={megaPrev[`${side}${mon}`] || null} setMegaPrev={fm => setMegaPrev(m => ({...m, [`${side}${mon}`]: fm}))} />}
       </div>
@@ -540,7 +540,34 @@ function TendencyPanel({side, species, foeSpecies, pastBattles, format}) {
   );
 }
 
-function MonView({side, mon, battle, ctx, mut, usage, toast, act, setAct, targeted, done, setSheet, megaPrev, setMegaPrev, benchControls, actionArea, actionRef, pastBattles, foeSpecies}) {
+// 発動ボタン: ダメージ技の入力中で、このポケモンが受ける側のときだけ出す。
+// 流れは「持ち物・特性を先に選ぶ → セレクタの下の『使用した』『発動した』を押す」。
+// 持ち物不明のままタスキが発動した場合は、先に持ち物セレクタできあいのタスキを選ぶ。
+// 記録セマンティクス (defItem/defAbility/endured) は従来どおり。
+// プレビュー中は PreviewView が別に描画されるので、ここには出てこない (誤認防止)。
+function triggerButtons(battle, act, preds, side, mon) {
+  if (!act || act.kind !== 'move' || !act.tgt || act.tgt.side !== side || act.tgt.mon !== mon) return null;
+  const mv = dex.moves[act.move];
+  const damaging = mv && mv.c !== 'Z' && !(act.move === 'pollenpuff' && act.tgt.side === act.side);
+  if (!damaging || act.stage !== 'hp') return null;
+  const tb = buildOf(battle, side, mon), tc = condOf(battle, side, mon);
+  // ばけのかわで防がれる入力では発動しえないので出さない (実際のHPを指定したときは出す)
+  const atkAb = currentAbility(buildOf(battle, act.side, act.mon), condOf(battle, act.side, act.mon));
+  const disguiseOnly = !preds?.base?.immune && disguiseIntact(tb, tc) &&
+    defaultHits(act.move, atkAb) === 1 &&
+    !['moldbreaker', 'teravolt', 'turboblaze', 'myceliummight'].includes(atkAb) &&
+    !['sunsteelstrike', 'moongeistbeam', 'photongeyser'].includes(act.move);
+  if (disguiseOnly && !act.manualDisguiseHp) return null;
+  const healBlocked = !!tc && (tc.healBlock || 0) >= turnNumber(battle);
+  const item = tb.item && !tc.itemGone && consumable(tb.item) && !(healBlocked && /berry$/.test(tb.item) && tb.item !== 'lumberry')
+    ? tb.item : '';
+  const tSpecies = dex.species[currentSpecies(tb, tc)];
+  const tKnownAb = side === 'me' || tb.ability || tSpecies?.mega ? currentAbility(tb, tc) : tc.abilityChanged || '';
+  const sturdy = tKnownAb === 'sturdy';
+  return item || sturdy ? {item, sturdy} : null;
+}
+
+function MonView({side, mon, battle, ctx, mut, usage, toast, act, setAct, targeted, done, setSheet, megaPrev, setMegaPrev, benchControls, actionArea, actionRef, pastBattles, foeSpecies, preds}) {
   const sd = battle.state.sides[side];
   const build = ctx.build(side, mon);
   const raw0 = condOf(battle, side, mon);
@@ -570,10 +597,23 @@ function MonView({side, mon, battle, ctx, mut, usage, toast, act, setAct, target
     const ally = living(battle, side).find(i => i !== mon);
     const target = mv?.tg === 'adjacentAlly' ? (ally != null ? {side, mon: ally} : null) : mv?.c === 'Z' && ['self', 'allySide', 'all', 'allies', 'foeSide'].includes(mv.tg) ? (mv.tg === 'foeSide' ? tgt : null) : tgt;
     const sameTarget = act?.kind === 'move' && act.side === side && act.mon === mon && act.tgt?.side === target?.side && act.tgt?.mon === target?.mon && dex.moves[act.move]?.c !== 'Z' && mv?.c !== 'Z';
-    setAct({side, mon, kind: 'move', move: m, tgt: target, scen: sameTarget && act.scen === 'max' ? 'max' : 'min', crit: sameTarget ? act.crit : false, stage: mv && mv.c !== 'Z' && target ? 'hp' : 'pick', hp: sameTarget ? act.hp : null, resultHp: sameTarget ? act.resultHp : {}, defItem: sameTarget ? act.defItem : '', secFx: [], inflict: STATUS_MOVE[m] || ''});
+    setAct({side, mon, kind: 'move', move: m, tgt: target, scen: sameTarget && act.scen === 'max' ? 'max' : 'min', crit: sameTarget ? act.crit : false, stage: mv && mv.c !== 'Z' && target ? 'hp' : 'pick', hp: sameTarget ? act.hp : null, resultHp: sameTarget ? act.resultHp : {}, defItem: sameTarget ? act.defItem : '', defAbility: sameTarget ? act.defAbility || '' : '', secFx: [], inflict: STATUS_MOVE[m] || ''});
   };
   const suggestions = side === 'opp' && !raw.fainted && !done && moves.length < 4 && <div class="pl-suggestions"><span class="muted">未判明の技候補（使用率順）</span><div class="chips">{(view?.moves || []).filter(m => !m.known && !moves.includes(m.id)).slice(0, 6).map(m => <button class="chip" title={`${moveName(m.id)}・使用率 ${Math.round(m.rate * 100)}%`} onClick={() => selMove(m.id)}>{moveName(m.id)} <small>推定</small></button>)}</div></div>;
   const abil = currentAbility(build, raw);
+  // 入力中のダメージ技でこのポケモンが受ける側なら、持ち物・特性セレクタの下に
+  // 「使用した」「発動した」ボタンを出す (持ち物・特性の選択が先)
+  const trig = triggerButtons(battle, act, preds, side, mon);
+  const pickTrigItem = item => setAct(a => a && (a.defItem === item ? {...a, defItem: ''} : {...a, defItem: item, defAbility: ''}));
+  const pickTrigSturdy = () => setAct(a => a && (a.defAbility === 'sturdy' ? {...a, defAbility: ''} : {...a, defAbility: 'sturdy', defItem: ''}));
+  // 押した後に持ち物・特性の選択を変えたら、古い発動指定は取り消す (違う持ち物で記録しない)
+  const trigItemNow = buildOf(battle, side, mon).item || '';
+  const trigSturdyNow = !!trig?.sturdy;
+  useEffect(() => {
+    if (!act || act.kind !== 'move' || act.tgt?.side !== side || act.tgt?.mon !== mon) return;
+    if (act.defItem && act.defItem !== trigItemNow) setAct(a => a && a.defItem ? {...a, defItem: ''} : a);
+    if (act.defAbility === 'sturdy' && !trigSturdyNow && act.stage === 'hp') setAct(a => a && a.defAbility ? {...a, defAbility: ''} : a);
+  }, [trigItemNow, trigSturdyNow, act?.defItem, act?.defAbility, act?.kind, act?.stage, act?.tgt?.side, act?.tgt?.mon, side, mon]);
   const setBoosts = set => { let log = []; mut(b => { log = addEvent(b, {kind: 'boosts', side, mon, set}, usage); }); toast(log[0] || '記録しました'); };
   // イリュージョン: 相手のパーティにゾロアークがいれば、化けていた可能性
   const zoro = side === 'opp' ? battle.opp.map((o, i) => ({o, i})).find(x => /^zoroark/.test(x.o.species) && x.i !== mon && !condOf(battle, 'opp', x.i)?.fainted) : null;
@@ -596,8 +636,8 @@ function MonView({side, mon, battle, ctx, mut, usage, toast, act, setAct, target
         {side === 'opp'
           ? <button class={cx('pl-dd', !opp.item && 'unk', raw.itemGone && 'gone')} onClick={() => setPick('item')}>{opp.item ? itemName(opp.item) : `持ち物 ${itemName(view?.build.item) ? `(${itemName(view.build.item)}?)` : '不明'}`} ▾</button>
           : <span class={cx('pl-dd static', raw.itemGone && 'gone')}>{itemName(build.item) || '持ち物なし'}</span>}
-        {opp?.item && !raw.itemGone && consumable(opp.item) && <button class="chip sm" onClick={() => { mut(b => { addEvent(b, {kind: 'item', side, mon, item: opp.item, consumed: true}, usage); }); toast(`${itemName(opp.item)}を使った`); }}>使った</button>}
-        {side === 'me' && build.item && !raw.itemGone && consumable(build.item) && <button class="chip sm" onClick={() => { mut(b => { addEvent(b, {kind: 'item', side, mon, item: build.item, consumed: true}, usage); }); toast(`${itemName(build.item)}を使った`); }}>使った</button>}
+        {opp?.item && !raw.itemGone && consumable(opp.item) && !trig?.item && <button class="chip sm" onClick={() => { mut(b => { addEvent(b, {kind: 'item', side, mon, item: opp.item, consumed: true}, usage); }); toast(`${itemName(opp.item)}を使った`); }}>使った</button>}
+        {side === 'me' && build.item && !raw.itemGone && consumable(build.item) && !trig?.item && <button class="chip sm" onClick={() => { mut(b => { addEvent(b, {kind: 'item', side, mon, item: build.item, consumed: true}, usage); }); toast(`${itemName(build.item)}を使った`); }}>使った</button>}
         {side === 'opp'
           ? <select class={cx('pl-dd',!opp.ability && !actualSpecies.mega && 'unk')} aria-label="相手の特性" value={actualSpecies.mega ? actualSpecies.ab[0] : opp.ability || ''} disabled={!!actualSpecies.mega} title={actualSpecies.mega ? 'メガシンカ後の特性は固定です' : '発動を確認した特性を選択。不明にも戻せます'} onChange={e => { const ability = e.currentTarget.value; mut(b => confirmAbility(b, {side, mon, ability}, usage)); }}>
               {!actualSpecies.mega && <option value="">特性 不明（選択）</option>}
@@ -607,6 +647,11 @@ function MonView({side, mon, battle, ctx, mut, usage, toast, act, setAct, target
         {HIT_ABILITIES.has(side === 'opp' ? opp.ability : abil) && <button class="chip sm ability-activate" aria-label="特性が発動した" disabled={raw.fainted || !hitAbilityAction(battle, side, mon) || hitAbilityAction(battle, side, mon)?.hitAbility === (side === 'opp' ? opp.ability : abil)} title="このターンの直近の被弾に特性の効果を反映" onClick={() => mut(b => addEvent(b, {kind: 'ability', side, mon, ability: side === 'opp' ? opp.ability : abil, activate: true}, usage))}>発動</button>}
         {raw.types?.length ? <span class="tag accent">タイプ変化</span> : null}
         {raw.disguiseBroken && <span class="tag">ばけのかわ はがれた</span>}
+      </div>
+      {/* 使用した/発動したの行は高さを常時確保し、ボタンが出ても盤面が伸び縮みしない */}
+      <div class="pl-trig-row">
+        <span class="pl-trig-slot">{trig?.item && <button class={cx('chip sm trig-chip', act.defItem === trig.item && 'on')} aria-pressed={act.defItem === trig.item} title={`${itemName(trig.item)}をこの技で使用したとして記録`} onClick={() => pickTrigItem(trig.item)}>使用した</button>}</span>
+        <span class="pl-trig-slot">{trig?.sturdy && <button class={cx('chip sm trig-chip', act.defAbility === 'sturdy' && 'on')} aria-pressed={act.defAbility === 'sturdy'} title="頑丈が発動して耐えたとして記録" onClick={pickTrigSturdy}>発動した</button>}</span>
       </div>
       {side === 'opp' && <EntryAbilityPrompt battle={battle} mon={mon} raw={raw} species={actualSpecies} mut={mut} usage={usage} />}
       {side === 'opp' && <InferChips opp={opp} sid={currentSpecies(opp, raw)} />}
@@ -791,7 +836,8 @@ function HpBar({side, mon, battle, raw, max, targeted, mut, usage}) {
 // ---- 行動の入力 (技 → HP・結果 → 記録) ----
 function ActionArea({side, mon, slot, battle, ctx, mut, toast, usage, act, setAct, commit, needSend, waitEnd, done, preds, preview, suggestions, part = 'main'}) {
   // part='bottom' は技・ダメ計タブ最下部の全幅ストリップ用 (HPバーと記録)。技入力のときだけ中身がある
-  if (part === 'bottom') return act?.kind === 'move' ? <MoveAction part="bottom" side={side} mon={mon} battle={battle} ctx={ctx} usage={usage} act={act} setAct={setAct} commit={commit} preds={preds} preview={preview} /> : null;
+  // 技未選択でも下段ストリップの場所は確保する (盤面では行高固定。技ボタンの高さを変えないため)
+  if (part === 'bottom') return act?.kind === 'move' ? <MoveAction part="bottom" side={side} mon={mon} battle={battle} ctx={ctx} usage={usage} act={act} setAct={setAct} commit={commit} preds={preds} preview={preview} /> : <div class="pl-act pl-act-bottom pl-act-bottom-empty" aria-hidden="true" />;
   if (waitEnd) return <div class="pl-act hint-box">ターン終了後に交代</div>;
   if (needSend && (!act || act.kind !== 'send')) return <div class="pl-act hint-box">次のポケモンを選択</div>;
   if (act?.kind === 'send') {
@@ -832,7 +878,7 @@ function RecentActionHP({ctx, battle, side, mon, mut, usage, toast}) {
   const pending = targets.filter(t => {
     if(a?.in?.observedHp?.some(h => h.side === t.side && h.mon === t.mon)) return false;
     if(t.side === side && t.mon === actor) return !Number.isFinite(a?.in?.atkHpAfter) && (a?.in?.selfHpUnknown || variableOwn || condOf(battle,side,actor)?.hpUnknown);
-    return a?.in?.hpUnknown || a?.in?.hpAfter == null && !a?.disguiseHit && !a?.in?.endured && a?.in?.defItem?.item !== 'focussash';
+    return a?.in?.hpUnknown || a?.in?.hpAfter == null && !a?.disguiseHit && !a?.in?.endured && !a?.in?.defAbility && a?.in?.defItem?.item !== 'focussash';
   }).length;
   const open = () => {setEditing({ti,ai,input:JSON.stringify(a.in)});setValues({});};
   const save = () => {
@@ -915,7 +961,8 @@ function MoveAction({side, mon, battle, ctx, usage, act, setAct, commit, preds, 
     set({stage: 'hp', hp: null});
   };
   const tb = tgt ? buildOf(battle, tgt.side, tgt.mon) : null, tc = tgt ? condOf(battle, tgt.side, tgt.mon) : null;
-  const tItem = tc && !tc.itemGone ? tb.item : '';
+  // 発動ボタン (使用した/発動した) は受ける側パネルの持ち物・特性セレクタの下に出す (triggerButtons)。
+  // 記録は act.defItem / act.defAbility 経由で save() が従来どおり行う。
   const save = () => {
     const hp = act.hp == null ? null : Math.max(0, Math.min(100, act.hp));
     const extra = {hpAfter: act.afterResidual ? undefined : hp ?? undefined, hpUnknown: act.afterResidual || hp == null || undefined, ...(act.afterResidual && hp != null ? {endHp: {...tgt, hpAfter: hp}} : {}), pierce: act.pierce || undefined, secFx: act.secFx.length ? act.secFx : undefined, inflict: act.inflict || '', selfFx: sureSelfFx(battle, side, mon, tgt, act.move, hp), exact: tgt.side === 'me'};
@@ -923,7 +970,8 @@ function MoveAction({side, mon, battle, ctx, usage, act, setAct, commit, preds, 
     if (ownHp) extra.atkHpAfter = ownHp.hpAfter;
     if ((hp == null || act.afterResidual) && variableFx && !ownHp) extra.selfHpUnknown = true;
     if (act.defItem) extra.defItem = {item: act.defItem, consumed: consumable(act.defItem)};
-    if (act.defItem === 'focussash') { extra.endured = true; delete extra.hpAfter; delete extra.hpUnknown; }
+    if (act.defAbility) extra.defAbility = act.defAbility;
+    if (act.defItem === 'focussash' || act.defAbility === 'sturdy') { extra.endured = true; delete extra.hpAfter; delete extra.hpUnknown; }
     if (PIVOT_MOVES.has(act.move)) extra.to = act.to;
     if (FORCE_MOVES.has(act.move)) extra.forceTo = act.forceTo;
     if (act.eject?.to != null) extra.eject = act.eject;
@@ -973,7 +1021,6 @@ function MoveAction({side, mon, battle, ctx, usage, act, setAct, commit, preds, 
     : side === 'me' ? [['min', '耐久全振り'], ['max', '耐久無振り']]
     : [['min', '最小側'], ['max', '最大側']];
   const scen = act.scen === 'max' && !assumed ? 'max' : 'min';
-  const selectedOutcome = outcome(viewPreds ? viewPreds[scen] : null, viewHp, viewMax);
   const onKeyDown = e => {
     if(e.key === 'Enter' && !e.isComposing && e.target?.type === 'number' && act.stage === 'hp' && !blocked && !disguiseOnly) {
       e.preventDefault(); if(!e.repeat) save();
@@ -1004,30 +1051,26 @@ function MoveAction({side, mon, battle, ctx, usage, act, setAct, commit, preds, 
         <small class="hint pa-unknown">分かったHPだけ入力。空欄は未確認で記録します。</small>
         </div>
         {blocked && <p class="hint warn">{needTo ? '交代先を選択' : '出てきたポケモンを選択'}</p>}
-        <div class="btnrow pa-record">{(!tItem || tItem === 'focussash') && <button class={cx('btn pa-sash', act.defItem === 'focussash' && 'on')} aria-pressed={act.defItem === 'focussash'} onClick={() => set({defItem: act.defItem === 'focussash' ? '' : 'focussash'})}>タスキで耐えた{act.defItem === 'focussash' ? ' ✓' : ''}</button>}<button class="btn primary grow" disabled={blocked} onClick={() => save()}>記録</button></div>
+        <div class="btnrow pa-record"><button class="btn primary grow" disabled={blocked} onClick={() => save()}>記録</button></div>
       </>}
     </div>
   );
   return (
     <div class={cx('pl-act move',variableFx && 'variable-hp')} onKeyDown={onKeyDown}>
-      <div class="pa-h"><span class={cx('mv-bar inline', `t-${mv?.t}`)} /><b>{moveName(act.move)}</b><button class="btn ghost sm pa-cancel" onClick={() => setAct(null)}>取消</button>
-        {battle.format === 'double' && targetOptions.length > 1 && !['self', 'allies', 'allySide', 'all', 'foeSide'].includes(mv?.tg) && <span class="chips">{targetOptions.map(t => <button class={cx('chip sm', tgt?.side === t.side && tgt?.mon === t.mon && 'on')} onClick={() => { if (tgt?.side !== t.side || tgt?.mon !== t.mon) set({tgt: t, resultHp: {}, stage: mv?.c === 'Z' || (act.move === 'pollenpuff' && t.side === side) ? 'pick' : 'hp', hp: null, defItem: '', forceTo: null, eject: null, cst: null, secFx: []}); }}>{targetOptions.some(x => x.side === side) && `${t.side === 'me' ? '自分' : '相手'} `}{nameOf(battle, t.side, t.mon)}</button>)}</span>}
+      <div class="pa-h"><button class="btn ghost sm pa-cancel" onClick={() => setAct(null)}>取消</button>
+        {battle.format === 'double' && targetOptions.length > 1 && !['self', 'allies', 'allySide', 'all', 'foeSide'].includes(mv?.tg) && <span class="chips">{targetOptions.map(t => <button class={cx('chip sm', tgt?.side === t.side && tgt?.mon === t.mon && 'on')} onClick={() => { if (tgt?.side !== t.side || tgt?.mon !== t.mon) set({tgt: t, resultHp: {}, stage: mv?.c === 'Z' || (act.move === 'pollenpuff' && t.side === side) ? 'pick' : 'hp', hp: null, defItem: '', defAbility: '', forceTo: null, eject: null, cst: null, secFx: []}); }}>{targetOptions.some(x => x.side === side) && `${t.side === 'me' ? '自分' : '相手'} `}{nameOf(battle, t.side, t.mon)}</button>)}</span>}
       </div>
       {damaging && tgt && <>
         <section class="pa-predictions" aria-label="ダメージ予測">
-          <div class="pa-prediction-title">予測 {selectedOutcome ? `残り ${selectedOutcome.to}` : '計算できません'}</div>
           {effTgt !== tgt && <small class="muted pa-preview-note">{nameOf(battle, effTgt.side, effTgt.mon)}（プレビュー中）への予測（記録の対象は{nameOf(battle, tgt.side, tgt.mon)}のまま）</small>}
           <div class="pa-rows">
           {scenRows.map(([k, label]) => {
             const x = viewPreds?.[k];
             const o = outcome(x, viewHp, viewMax);
             return (
-              <button class={cx('pa-row', scen === k && 'on', o?.ko)} onClick={() => set({scen: k})}>
+              <button class={cx('pa-row', scen === k && 'on', o?.ko)} aria-pressed={scen === k} onClick={() => set({scen: k})}>
                 <span class="pa-lb">{label}</span>
-                {!x?.ok ? <span class="muted">計算できません</span> : x.immune ? <b>効果なし</b> : <>
-                  <span class="pa-after num">{o.from} → <b>{o.to}</b></span>
-                  <span class="pa-sub"><span class={cx('pa-ko', o.ko)}>{o.koLabel}</span><small class="muted num">{fmtPct(x.minPct)}〜{fmtPct(x.maxPct)}%</small></span>
-                </>}
+                {!x?.ok ? <small class="muted">計算できません</small> : x.immune ? <small>効果なし</small> : o?.ko ? <small class={cx('pa-ko', o.ko)}>{o.ko === 'sure' ? '確定でひんし' : '乱数でひんし'}</small> : null}
               </button>
             );
           })}
@@ -1050,9 +1093,6 @@ function MoveAction({side, mon, battle, ctx, usage, act, setAct, commit, preds, 
       {act.stage === 'hp' && (!disguiseOnly || act.manualDisguiseHp) && <>
         {act.pierce && <p class="hint">まもるを貫通 (1/4)</p>}
         {sec.length > 0 && <div class="chips"><span class="muted">追加効果:</span>{sec.map(x => <button class={cx('chip sm', secOn(x) && 'on')} onClick={() => set({secFx: secOn(x) ? act.secFx.filter(y => JSON.stringify(y) !== JSON.stringify(x.e)) : [...act.secFx, x.e]})}>{x.label}</button>)}</div>}
-        {tItem && tItem !== 'focussash' && consumable(tItem) && !((tc.healBlock || 0) >= turnNumber(battle) && /berry$/.test(tItem) && tItem !== 'lumberry') && <div class="chips"><button class={cx('chip sm', act.defItem === tItem && 'on')} onClick={() => set({defItem: act.defItem === tItem ? '' : tItem})}>{itemName(tItem)}が発動</button></div>}
-        {tgt.side === 'opp' && !tb.item && <div class="chips"><span class="muted">発動:</span>{['sitrusberry'].filter(it => it !== 'sitrusberry' || !((tc.healBlock || 0) >= turnNumber(battle))).map(it => <button class={cx('chip sm', act.defItem === it && 'on')} onClick={() => set({defItem: act.defItem === it ? '' : it})}>{itemName(it)}</button>)}</div>}
-
         {ejects.length > 0 && <div class="chips"><span class="muted">交代:</span>{ejects.map(([k, who]) => <button class={cx('chip sm', act.eject?.reason === k && 'on')} onClick={() => set({eject: act.eject?.reason === k ? null : {reason: k, who, to: null}})}>{EJECT_JA[k]}</button>)}</div>}
         {act.eject && <div class="chips"><span class="muted">出てきた:</span>{ejBench.map(i => <button class={cx('chip sm', act.eject.to === i && 'on')} onClick={() => set({eject: {...act.eject, to: i}})}>{nameOf(battle, ejSide, i)}</button>)}</div>}
         {cst.length > 0 && <div class="chips"><span class="muted">接触:</span>{cst.map(x => <button class={cx('chip sm', act.cst?.st === x.st && act.cst?.ab === x.ab && 'on')} onClick={() => set({cst: act.cst?.st === x.st && act.cst?.ab === x.ab ? null : x})}>{abilityName(x.ab)}で{x.l}</button>)}</div>}

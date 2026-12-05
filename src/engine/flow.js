@@ -115,7 +115,8 @@ export function endTurn(b, usage, opts = {}) {
   const log = [];
   const res = boardContext(b, usage).strictAbility;
   delete t.speWarn; // 推定し直すたびに付け替える (順序不明・未完了などで推定しないターンは警告なし)
-  if (!opts.noOrder && !opts.incomplete && !t.noOrder && t.before && t.acts.filter(a => a.type === 'move').length >= 2) {
+  // 技が1つだけのターンでも、倒れて動けなかった相手との比較がありうるので推定を試みる
+  if (!opts.noOrder && !opts.incomplete && !t.noOrder && t.before && t.acts.some(a => a.type === 'move' && a.move)) {
     try {
       const sim = clone(b);
       sim.state = clone(t.before.state); sim.pick = clone(t.before.pick);
@@ -365,11 +366,14 @@ export function addAct(b, input, usage) {
     }
     // 持ち物の発動: 攻撃側 (いのちのたま等) と受ける側 (タスキ・オボン・半減実など)
     const atkItem = input.atkItem?.item, defItem = tgt ? input.defItem?.item : null;
+    // 受ける側の特性の発動 (頑丈で耐えた等)。相手なら特性を確定する (接触特性 contactAbility と同じ扱い)
+    const defAbility = tgt ? input.defAbility : null;
     if (atkItem && side === 'opp') build.item = atkItem;
     if (defItem && tgt.side === 'opp') buildOf(b, 'opp', tgt.mon).item = defItem;
-    if (atkItem || defItem) ctx = boardContext(b, usage);
+    if (defAbility && tgt.side === 'opp' && !buildOf(b, 'opp', tgt.mon).ability) buildOf(b, 'opp', tgt.mon).ability = defAbility;
+    if (atkItem || defItem || defAbility) ctx = boardContext(b, usage);
     // きあいのタスキ・がんじょう・こらえる等で「本来は倒れるダメージを耐えた」
-    const sash = defItem === 'focussash' || !!input.endured;
+    const sash = defItem === 'focussash' || !!input.endured || defAbility === 'sturdy';
     // ほおぶくろ: きのみを食べると さらに最大HPの1/3回復
     const cheek = defItem && /berry$/.test(defItem) && tgt && defaultAbilityResolver(b, tgt.side, tgt.mon) === 'cheekpouch' ? 100 / 3 : 0;
     // じゅくせい: きのみの効果が2倍 (オボン 1/2)
@@ -389,9 +393,11 @@ export function addAct(b, input, usage) {
       log.push('ばけのかわがはがれた (HP -1/8)。このダメージからの推定はしません');
     }
     if (sash && !failed && tgt) hp = tgt.side === 'me' ? 100 / statsOf(currentSpecies(buildOf(b, 'me', tgt.mon), condOf(b, 'me', tgt.mon)), buildOf(b, 'me', tgt.mon).sp, buildOf(b, 'me', tgt.mon).nature)[0] : 1;
+    if (defAbility === 'sturdy' && !failed && tgt) log.push(`${tgt.side === 'me' ? '自分' : '相手'}の${speciesName(buildOf(b, tgt.side, tgt.mon).species)}は頑丈で耐えた`);
     if (input.hits) a.hits = input.hits;
     if (atkItem) a.atkItem = atkItem;
     if (defItem) a.defItem = defItem;
+    if (defAbility) a.defAbility = defAbility;
     // 入れたHPが「たべのこし等でターン終了時に回復したあと」の値なら、回復分を引いて攻撃直後のHPに戻す
     // (回復はターン終了の処理で改めて足すので、HPの流れが正しくなる)
     if (!failed && tgt && hp != null && Number.isFinite(hp) && hp > 0 && input.healedBy?.length) {
@@ -846,7 +852,7 @@ export function actLine(b, a) {
   if (a.type === 'switch') return `交代 ${speciesName(a.toSp)}`;
   const f = a.flags || {};
   const tags = [a.mega && 'メガ', f.crit && '急所', f.miss && '外れ', f.protect && 'まもる', f.cant && '行動不能'].filter(Boolean).join('・');
-  const items = [a.atkItem && `${itemName(a.atkItem)}`, a.defItem && `相手側 ${itemName(a.defItem)} 発動`].filter(Boolean).join('・');
+  const items = [a.atkItem && `${itemName(a.atkItem)}`, a.defItem && `相手側 ${itemName(a.defItem)} 発動`, a.defAbility === 'sturdy' ? '頑丈で耐えた' : a.defAbility && `${abilityName(a.defAbility)} 発動`].filter(Boolean).join('・');
   if (a.type === 'move' && !a.move) return f.cant ? '行動できず' : '(技不明)';
   return `${moveName(a.move)}${a.hpUnknown ? ' HP?' : ''}${a.inflict ? ` ${STATUS_JA[a.inflict]}` : ''}${a.secFx?.length ? ' 追加効果' : ''}${a.hpAfter != null ? ` ${dispOf(a.hpAfter)}%` : ''}${tags ? ` ${tags}` : ''}${items ? ` (${items})` : ''}${a.toSp ? ` → ${speciesName(a.toSp)}` : ''}`;
 }
@@ -864,7 +870,8 @@ function legacyInput(a) {
   if (a.type === 'event') return null;
   const f = a.flags || {};
   return {side: a.side, mon: a.mon, type: a.type, move: a.move, to: a.to, mega: a.mega, crit: f.crit, miss: f.miss, protect: f.protect, cant: f.cant,
-    target: a.target, hpAfter: a.hpAfter, hits: a.hits, defItem: a.defItem ? {item: a.defItem} : null, atkItem: a.atkItem ? {item: a.atkItem} : null};
+    target: a.target, hpAfter: a.hpAfter, hits: a.hits, defItem: a.defItem ? {item: a.defItem} : null, atkItem: a.atkItem ? {item: a.atkItem} : null,
+    ...(a.defAbility ? {defAbility: a.defAbility, endured: true} : {})};
 }
 
 // 入力をあとから直せるか (最初の状態が残っていて、すべての出来事に入力の控えがある)
@@ -1028,6 +1035,7 @@ function revealsFrom(a) {
     if(input.selfFx?.includes('helmet') && target) add('item',target.side,target.mon);
     if(input.selfFx?.includes('roughskin') && target) add('ability',target.side,target.mon);
     if(input.contactAbility && target) add('ability',target.side,target.mon);
+    if(input.defAbility && target) add('ability',target.side,target.mon);
     if(['emergencyexit','wimpout'].includes(a.eject?.reason)) add('ability',a.eject.side,a.side===a.eject.side ? a.mon : target?.mon);
   }
   return out;

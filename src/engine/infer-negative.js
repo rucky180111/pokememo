@@ -6,8 +6,7 @@
 import {dex, speciesName, itemName, abilityName, moveName, statsOf, typeEffect, TYPE_JA} from './dex.js';
 import {currentSpecies, makesContact, typesOf} from './calc.js';
 import {buildOf, condOf, defaultAbilityResolver} from './battle.js';
-import {speFromCombo, SPE_COMBOS} from './assume.js';
-import {estimateStats, inferenceChips} from './estimate.js';
+import {estimateStats, inferenceChips, speedBranches} from './estimate.js';
 
 const ST_JA = {par: 'まひ', psn: 'どく', tox: 'もうどく', brn: 'やけど', slp: 'ねむり', frz: 'こおり'};
 
@@ -298,16 +297,15 @@ export function knownFacts(opp, view, speciesId, cond) {
   }
   // 絞り込みの途中経過 (数値の詳細はステータスタブと重なるので、結論レベルの要約に留める)
   if (opp.speOk) {
-    const range = mask => {
-      let lo = Infinity, hi = -Infinity;
-      for (let i = 0; i < SPE_COMBOS; i++) if (mask?.[i] === '1') { const v = speFromCombo(speciesId, i); lo = Math.min(lo, v); hi = Math.max(hi, v); }
-      return Number.isFinite(lo) ? [lo, hi] : null;
-    };
-    const plain = range(opp.speOk.plain), scarf = range(opp.speOk.scarf);
-    const full = range('1'.repeat(SPE_COMBOS));
-    const narrowed = r => r && full && (r[0] > full[0] || r[1] < full[1]);
-    if (narrowed(plain)) progress.push(`素早さは実数値 ${plain[0] === plain[1] ? plain[0] : `${plain[0]}〜${plain[1]}`} まで絞り込み済み${narrowed(scarf) ? ` (スカーフなら ${scarf[0] === scarf[1] ? scarf[0] : `${scarf[0]}〜${scarf[1]}`})` : ''}`);
-    else if (narrowed(scarf)) progress.push(`素早さはスカーフ前提で実数値 ${scarf[0] === scarf[1] ? scarf[0] : `${scarf[0]}〜${scarf[1]}`} まで絞り込み済み`);
+    const br = speedBranches(opp, speciesId);
+    const rgv = r => (r.valLo === r.valHi ? `${r.valLo}` : `${r.valLo}〜${r.valHi}`);
+    const narrowed = r => r && br.full && (r.valLo > br.full.valLo || r.valHi < br.full.valHi);
+    if (br?.plain && br.scarf && (narrowed(br.plain) || narrowed(br.scarf)))
+      progress.push(`素早さは実数値 スカーフなし ${rgv(br.plain)} / スカーフ ${rgv(br.scarf)} まで絞り込み済み`);
+    else if (br?.plain && narrowed(br.plain))
+      progress.push(`素早さは実数値 ${rgv(br.plain)} まで絞り込み済み${!br.scarf && !opp.item && !br.merged ? '（スカーフは否定）' : ''}`);
+    else if (br?.scarf && narrowed(br.scarf))
+      progress.push(`素早さはスカーフ前提で実数値 ${rgv(br.scarf)} まで絞り込み済み`);
   }
   if (opp.statOk) {
     const {rows, remain} = estimateStats(opp, speciesId);

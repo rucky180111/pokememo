@@ -174,7 +174,7 @@ await page.locator('.picker-bar input[type=search]').last().fill('がんせき�
 await page.locator('.picker-list .row').first().click();
 check(await meP.locator('.hp-pred').count() === 1, '技を選ぶと、受ける側のHPバーに予想が出る');
 await oppP.locator('.pa-predictions .pa-row').first().waitFor();
-check(await oppP.locator('.pa-row').count() === 2 && /→/.test(await oppP.locator('.pa-row.on').innerText()), `今のHPから減ったあとの予想が最小・最大の2通り出る (${(await oppP.locator('.pa-row.on').innerText()).replace(/\n/g, ' ')})`);
+check(await oppP.locator('.pa-row').count() === 2 && (await oppP.locator('.pa-rows').innerText()).includes('最小側') && (await oppP.locator('.pa-rows').innerText()).includes('最大側') && !/[%→]/.test(await oppP.locator('.pa-rows').innerText()), `予想は最小・最大の2ボタンで、%や残りHPはボタンに出ない (${(await oppP.locator('.pa-rows').innerText()).replace(/\n/g, ' ')})`);
 await shot(page, 'board-predict');
 await oppP.getByLabel('残りHP', {exact: true}).fill('70');
 await shot(page, 'board-hp');
